@@ -6,6 +6,8 @@ import LateralCredenciais from '@/components/credenciaisFinalizadas/LateralCrede
 <template>
     <main class="flex min-h-screen w-full min-w-0 flex-col lg:flex-row">
 
+
+        
         <LateralCredenciais
                 :titulo=" `Junte-se à maior
                 rede de bancos de 
