@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   buscarPerfilDoadora,
@@ -57,15 +57,19 @@ console.log(
 
 const jornada = computed(() => doadora.value?.jornada)
 const etapas = computed(() => {
-    const feitas = (jornada.value?.etapas_feitas ?? []).map((etapa) => ({
-        ...etapa,
-        concluida: true,
-    }))
+    const feitas = (jornada.value?.etapas_feitas ?? []).map((etapa) =>
+        reactive({
+            ...etapa,
+            concluida: true,
+        })
+    )
 
-    const faltantes = (jornada.value?.etapas_faltantes ?? []).map((etapa) => ({
-        ...etapa,
-        concluida: false,
-    }))
+    const faltantes = (jornada.value?.etapas_faltantes ?? []).map((etapa) =>
+        reactive({
+            ...etapa,
+            concluida: false,
+        })
+    )
 
     return [...feitas, ...faltantes].sort((a, b) => a.ordem - b.ordem)
 })
