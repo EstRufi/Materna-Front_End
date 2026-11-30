@@ -14,9 +14,17 @@ const carregando = ref(true)
 const erroCarregamento = ref('')
 
 onMounted(async () => {
+    console.log('1. Doadora.vue foi carregada!')
+
     try {
+        console.log('2. Chamando listarDoadoras...')
+
         doadoras.value = await listarDoadoras()
+
+        console.log('3. Doadoras recebidas:', doadoras.value)
     } catch (error) {
+        console.error('Erro ao carregar doadoras:', error)
+
         erroCarregamento.value = error instanceof Error
             ? error.message
             : 'Não foi possível carregar as doadoras.'

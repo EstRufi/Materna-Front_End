@@ -1,7 +1,10 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { buscarPerfilDoadora } from '@/services/doadoraService'
+import {
+  buscarPerfilDoadora,
+  definirQuantidadeCiclos as definirQuantidadeCiclosApi,
+} from '@/services/doadoraService'
 
 const route = useRoute()
 const MAX_CICLOS = 2147483647
@@ -32,8 +35,13 @@ watch(
             const perfil = await buscarPerfilDoadora(id)
             doadora.value = perfil ? structuredClone(perfil) : null
             const etapaColeta = perfil?.jornada?.etapas_feitas?.find((etapa) =>
-                etapa.titulo?.toLocaleLowerCase('pt-BR').includes('coleta')
+                etapa.titulo?.toLocaleLowerCase('pt-BR').includes('coleta') ||
+                etapa.titulo?.toLocaleLowerCase('pt-BR').includes('doação de leite')
             )
+console.log(
+    'Etapas concluídas completas:',
+    JSON.stringify(perfil?.jornada?.etapas_feitas, null, 2)
+)
             quantidadeCiclosInput.value = String(etapaColeta?.ciclo_total ?? etapaColeta?.ciclo ?? '')
         } catch (error) {
             doadora.value = null
@@ -49,12 +57,17 @@ watch(
 
 const jornada = computed(() => doadora.value?.jornada)
 const etapas = computed(() => {
-    if (!jornada.value) return []
+    const feitas = (jornada.value?.etapas_feitas ?? []).map((etapa) => ({
+        ...etapa,
+        concluida: true,
+    }))
 
-    return [
-        ...(jornada.value.etapas_feitas ?? []),
-        ...(jornada.value.etapas_faltantes ?? [])
-    ].sort((a, b) => a.ordem - b.ordem)
+    const faltantes = (jornada.value?.etapas_faltantes ?? []).map((etapa) => ({
+        ...etapa,
+        concluida: false,
+    }))
+
+    return [...feitas, ...faltantes].sort((a, b) => a.ordem - b.ordem)
 })
 
 const progresso = computed(() => {
@@ -66,9 +79,9 @@ const progresso = computed(() => {
     )
 })
 
-const etapasConcluidas = computed(() =>
-    (jornada.value?.etapas_feitas ?? []).filter((etapa) => etapa.data_conclusao).length
-)
+const etapasConcluidas = computed(() => {
+    return jornada.value?.etapas_feitas?.length ?? 0
+})
 
 const iniciais = computed(() =>
     doadora.value?.nome
@@ -104,10 +117,15 @@ function descricaoEtapa(etapa) {
 }
 
 function statusEtapa(etapa) {
-    if (etapa.agendamentos?.some((agendamento) => agendamento.status)) {
-        return etapa.agendamentos.find((agendamento) => agendamento.status)?.status
+    if (etapa.concluida) {
+        return 'Concluída'
     }
-    if (etapa.data_conclusao) return 'Concluída'
+
+    const agendamento = etapa.agendamentos?.[0]
+
+    if (agendamento?.status) {
+        return agendamento.status
+    }
 
     return 'Em andamento'
 }
@@ -146,14 +164,17 @@ function nomeArquivo(documento) {
     }
 }
 
-function executarAcao(chave, acao) {
+async function executarAcao(chave, acao) {
     acaoEmAndamento.value = chave
     erroAcao.value = ''
     sucessoAcao.value = ''
+
     try {
-        acao()
+        await acao()
     } catch (error) {
-        erroAcao.value = error instanceof Error ? error.message : 'Não foi possível concluir a ação.'
+        erroAcao.value = error instanceof Error
+            ? error.message
+            : 'Não foi possível concluir a ação.'
     } finally {
         acaoEmAndamento.value = ''
     }
@@ -202,10 +223,17 @@ function atualizarStatusAgendamento(agendamento, status) {
     })
 }
 
-function definirQuantidadeCiclos(etapa) {
+async function definirQuantidadeCiclos(etapa) {
     const quantidade = Number(quantidadeCiclosInput.value)
+
     if (!Number.isSafeInteger(quantidade) || quantidade < 1 || quantidade > MAX_CICLOS) {
         erroCiclos.value = `Informe uma quantidade entre 1 e ${MAX_CICLOS}.`
+        mensagemCiclos.value = ''
+        return
+    }
+
+    if (!etapa.id_jornada_doacao) {
+        erroCiclos.value = 'Não foi encontrado o vínculo desta etapa.'
         mensagemCiclos.value = ''
         return
     }
@@ -216,9 +244,21 @@ function definirQuantidadeCiclos(etapa) {
         return
     }
 
-    executarAcao(`ciclos-${etapa.id_jornada_doacao}`, () => {
-        etapa.ciclo = quantidade
+    await executarAcao(`ciclos-${etapa.id_jornada_doacao}`, async () => {
+        const resposta = await definirQuantidadeCiclosApi(
+            etapa.id_jornada_doacao,
+            quantidade
+        )
+
+        if (!resposta || resposta.status === false) {
+            throw new Error(
+                resposta?.message || 'Não foi possível atualizar a quantidade de ciclos.'
+            )
+        }
+
+        etapa.ciclo = Number(resposta.response?.ciclo ?? resposta.ciclo ?? quantidade)
         etapa.ciclo_total = quantidade
+
         erroCiclos.value = ''
         quantidadeCiclosInput.value = String(quantidade)
         mensagemCiclos.value = 'Quantidade de ciclos atualizada.'
@@ -290,6 +330,12 @@ function dataAgendamento(agendamento) {
     const horario = agendamento.horario?.slice(0, 5)
 
     return `${diaDaSemana}, ${String(dia).padStart(2, '0')}/${String(mes).padStart(2, '0')}${horario ? ` às ${horario}` : ''}`
+}
+
+function ehEtapaDeCiclo(etapa) {
+    const titulo = etapa.titulo?.toLocaleLowerCase('pt-BR') ?? ''
+
+    return titulo.includes('coleta') || titulo.includes('doação de leite')
 }
 </script>
 
@@ -394,7 +440,7 @@ function dataAgendamento(agendamento) {
                             ></span>
                             <span
                                 class="relative z-10 flex h-9 w-9 items-center justify-center rounded-full"
-                                :class="etapa.data_conclusao ? 'bg-materna text-white' : 'bg-blue-100 text-slate-600'"
+                                :class="etapa.data_concluida ? 'bg-materna text-materna' : 'bg-blue-100 text-slate-600'"
                                 :aria-label="statusEtapa(etapa)"
                             >
                                 <svg
@@ -439,7 +485,7 @@ function dataAgendamento(agendamento) {
                             class="min-w-0 flex-1 rounded-[9px] bg-white p-3"
                             :class="etapa.agendamentos?.length
                                 ? 'border border-dashed border-slate-300'
-                                : etapa.titulo === 'Coleta'
+                                : ehEtapaDeCiclo(etapa)
                                     ? 'border border-dashed border-rose-300'
                                     : 'border border-[#D7DDDF]'"
                         >
@@ -560,7 +606,7 @@ function dataAgendamento(agendamento) {
                             </div>
 
                             <div
-                                v-if="etapa.titulo === 'Coleta' && (etapa.ciclo || etapa.encerrado)"
+                                v-if="ehEtapaDeCiclo(etapa) && (etapa.ciclo || etapa.encerrado)"
                                 class="mt-3 border-t border-slate-100 pt-2"
                             >
                                 <div class="flex flex-wrap items-center justify-between gap-2">
