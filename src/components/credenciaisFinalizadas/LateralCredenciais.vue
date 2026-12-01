@@ -14,7 +14,7 @@ defineProps({
 <template>
     <div class="relative flex min-h-0 w-full flex-col
     bg-[#df7880] px-5 py-6
-    lg:h-screen lg:min-h-screenlg:flex-1 lg:px-7 lg:py-0">
+    lg:h-screen lg:min-h-screen lg:flex-1 lg:px-7 lg:py-0">
 
         <!-- Header -->
         <div class="flex items-center gap-2
