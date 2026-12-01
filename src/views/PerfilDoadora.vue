@@ -7,7 +7,8 @@ import {
   identificarStatusDoadora,
   concluirCiclo as concluirCicloApi,
   calcularProgressoJornada,
-  vincularEtapaDoadora
+  vincularEtapaDoadora,
+  cancelarJornada as cancelarJornadaApi
 } from '@/services/doadoraService'
 import { buscarMinhaInstituicao } from '@/services/instituicaoService'
 
@@ -391,18 +392,40 @@ function solicitarEncerramentoJornada() {
     mostrarDialogEncerramento.value = true
 }
 
-function confirmarEncerramentoJornada() {
-    const etapaComVinculo = etapas.value.find((etapa) => etapa.id_jornada_doacao)
+async function confirmarEncerramentoJornada() {
+    const etapaComVinculo = etapas.value.find(
+        (etapa) => etapa.id_jornada_doacao
+    )
+
     if (!etapaComVinculo) {
         erroAcao.value = 'Não foi encontrado um vínculo ativo para encerrar esta jornada.'
         mostrarDialogEncerramento.value = false
         return
     }
 
-    executarAcao(`encerrar-jornada-${doadora.value.id}`, () => {
+    await executarAcao(`encerrar-jornada-${doadora.value.id}`, async () => {
+        const resposta = await cancelarJornadaApi(
+            etapaComVinculo.id_jornada_doacao,
+            doadora.value.id
+        )
+
+        if (!resposta || resposta.status === false) {
+            throw new Error(
+                resposta?.message ||
+                'Não foi possível encerrar a jornada da doadora.'
+            )
+        }
+
         mostrarDialogEncerramento.value = false
         jornadaEncerrada.value = true
-        sucessoAcao.value = 'A jornada da doadora foi encerrada.'
+
+        sucessoAcao.value = 'A jornada da doadora foi encerrada com sucesso.'
+
+        const perfilAtualizado = await buscarPerfilDoadora(doadora.value.id)
+
+        if (perfilAtualizado) {
+            doadora.value = structuredClone(perfilAtualizado)
+        }
     })
 }
 
@@ -721,7 +744,7 @@ function ehEtapaDeCiclo(etapa) {
                                     {{ acaoEmAndamento === 'vincular-coleta' ? 'Vinculando...' : 'Vincular etapa Coleta' }}
                                 </button>
                             </div>
-                            
+
                             <div
                                  v-if="ehEtapaDeCiclo(etapa) && etapa.id_jornada_doacao"
                                 class="mt-3 border-t border-slate-100 pt-2"
