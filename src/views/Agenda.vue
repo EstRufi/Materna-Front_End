@@ -2,8 +2,10 @@
 import { computed, onMounted, ref } from 'vue'
 
 /* ===================== API ===================== */
-const API_BASE = 'http://localhost:9090/v1/materna'
+const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:9090/v1/materna'
 const API_HORARIO_URL = `${API_BASE}/horario`
+const API_HORARIO_AGENDA_URL = `${API_HORARIO_URL}/agenda`
+const API_AGENDAMENTO_INSTITUICAO_ME_URL = `${API_BASE}/agendamento/instituicao/me`
 
 // Provisório: só é usado enquanto NÃO houver token salvo no navegador.
 // Quando existir token, a tela passa a usar /instituicao/me sozinha.
@@ -130,8 +132,6 @@ async function carregarEtapas() {
   }
 }
 
-onMounted(carregarEtapas)
-
 /* ===================== Calendário (topo da agenda) ===================== */
 const dataInicial = hojeISO()
 const dataSelecionada = ref(dataInicial)
@@ -198,111 +198,159 @@ const datas = computed(() => {
 })
 
 /* ===================== Dados da agenda ===================== */
-const agendamentos = ref([
-  {
-    id: 1,
-    data: '2026-01-25',
-    horario: '09:00',
-    nome: 'Ana Souza',
-    descricao: '#1024 - Doação de leite humano',
-    modalidade: 'Presencial',
-    status: 'Confirmado'
-  },
-  {
-    id: 2,
-    data: '2026-01-25',
-    horario: '10:00',
-    nome: 'Maria Silva',
-    descricao: '#1039 - Doação de leite humano',
-    modalidade: 'Domicílio',
-    status: 'Confirmado'
-  },
-  {
-    id: 3,
-    data: '2026-01-25',
-    horario: '11:00',
-    nome: 'Gabriela Ribeiro',
-    descricao: '#1036 - Orientação inicial',
-    modalidade: 'Domicílio',
-    status: 'Pendente'
-  },
-  {
-    id: 4,
-    data: '2026-01-25',
-    horario: '14:00',
-    nome: 'Carla Nunes',
-    descricao: '#1031 - Doação de leite humano',
-    modalidade: 'Presencial',
-    status: 'Confirmado'
-  }
-])
+const agendamentos = ref([])
+const carregandoAgendamentos = ref(false)
+const erroAgendamentos = ref('')
+const sucessoAgendamentos = ref('')
+const agendamentoEmAtualizacao = ref(null)
 
 const secaoAgenda = ref('Atendimentos do dia')
 const filtroEtapa = ref('Todas')
 const filtroStatus = ref('Todos')
+const horariosCadastrados = ref([])
+const carregandoHorarios = ref(false)
+const erroHorarios = ref('')
 
-const horariosCadastrados = ref([
-  {
-    id: 1,
-    data: '2026-08-25',
-    horario: '09:00',
-    horarioFim: '09:45',
-    jornada: 'Doação de leite humano',
-    etapa: 'Coleta (Etapa Obrigatória)',
-    agendamentos: ['Ana Souza #1028', 'Joana Prado #1035'],
-    status: 'Lotado'
-  },
-  {
-    id: 2,
-    data: '2026-08-25',
-    horario: '10:00',
-    horarioFim: '10:45',
-    jornada: 'Doação de leite humano',
-    etapa: 'Coleta (Etapa Obrigatória)',
-    agendamentos: ['Maria Silva #1035'],
-    status: '1 vaga restante'
-  },
-  {
-    id: 3,
-    data: '2026-08-25',
-    horario: '11:00',
-    horarioFim: '11:45',
-    jornada: 'Orientação inicial / Apoio à amamentação',
-    etapa: 'Etapa Cadastrada: Orientação Inicial',
-    agendamentos: ['Gabriela Ribeiro #1030'],
-    status: 'Lotado'
-  },
-  {
-    id: 4,
-    data: '2026-08-25',
-    horario: '14:00',
-    horarioFim: '14:45',
-    jornada: 'Doação de leite humano',
-    etapa: 'Coleta (Etapa Obrigatória)',
-    agendamentos: ['Carla Nunes #1031', 'Beatriz Costa #1032'],
-    status: 'Lotado'
-  },
-  {
-    id: 5,
-    data: '2026-08-25',
-    horario: '15:00',
-    horarioFim: '15:45',
-    jornada: 'Doação de leite humano',
-    etapa: 'Coleta (Etapa Obrigatória)',
-    agendamentos: [],
-    status: 'Disponível (2 livres)'
-  },
-  {
-    id: 6,
-    data: '2026-08-25',
-    horario: '16:00',
-    horarioFim: '16:45',
-    jornada: 'Doação de leite humano',
-    etapa: 'Coleta (Etapa Obrigatória)',
-    agendamentos: [],
-    status: 'Disponível (2 livres)'
+function mapearHorario(horario) {
+  const disponivel = ehVerdadeiro(horario.disponivel)
+  const doadora = horario.doadora_nome
+    ? `${horario.doadora_nome}${horario.id_agendamento ? ` #${horario.id_agendamento}` : ''}`
+    : horario.id_agendamento
+      ? `Agendamento #${horario.id_agendamento}`
+      : null
+
+  return {
+    id: horario.id_horario,
+    data: String(horario.data || '').slice(0, 10),
+    horario: horario.hora?.slice(0, 5) || '',
+    jornada: horario.nome_jornada || '',
+    etapa: horario.etapa || '',
+    agendamentos: doadora ? [doadora] : [],
+    disponivel,
+    encerrado: ehVerdadeiro(horario.encerrado),
+    status: horario.status || (disponivel ? 'Disponível' : 'Agendado')
   }
-])
+}
+
+function statusAgendamentoPorId(idStatus) {
+  const status = Number(idStatus)
+  if (status === 1) return 'Pendente'
+  if (status === 2) return 'Confirmado'
+  if (status === 3) return 'Recusado'
+  if (status === 4) return 'Cancelado'
+  return ''
+}
+
+function normalizarStatusAgendamento(status, idStatus) {
+  const valor = String(status || '').trim().toLocaleLowerCase('pt-BR')
+  if (valor.includes('pend')) return 'Pendente'
+  if (valor.includes('aceit') || valor.includes('confirm')) return 'Confirmado'
+  if (valor.includes('recus')) return 'Recusado'
+  if (valor.includes('cancel')) return 'Cancelado'
+
+  return statusAgendamentoPorId(idStatus) || String(status || '').trim() || 'Status não informado'
+}
+
+function classeStatusAgendamento(status) {
+  if (status === 'Pendente') return 'border-amber-200 bg-amber-50 text-amber-700'
+  if (status === 'Confirmado') return 'border-emerald-200 bg-emerald-50 text-emerald-700'
+  if (status === 'Recusado') return 'border-rose-200 bg-rose-50 text-rose-700'
+  if (status === 'Cancelado') return 'border-slate-200 bg-slate-100 text-slate-600'
+  return 'border-slate-200 bg-slate-50 text-slate-600'
+}
+
+function pontoStatusAgendamento(status) {
+  if (status === 'Pendente') return 'bg-amber-500'
+  if (status === 'Confirmado') return 'bg-emerald-500'
+  if (status === 'Recusado') return 'bg-rose-500'
+  if (status === 'Cancelado') return 'bg-slate-400'
+  return 'bg-slate-400'
+}
+
+function mapearAgendamento(agendamento) {
+  const id = agendamento.id_agendamento
+  const idStatus = agendamento.id_status_agendamento
+  const status = normalizarStatusAgendamento(agendamento.status_agendamento, idStatus)
+
+  if (id === null || id === undefined) {
+    throw new Error('A resposta de agendamentos não contém id_agendamento.')
+  }
+
+  return {
+    id,
+    data: String(agendamento.data_agendamento || '').slice(0, 10),
+    horario: String(agendamento.horario || '').slice(0, 5),
+    nome: agendamento.nome_doadora || 'Doadora',
+    descricao: `#${id} - ${agendamento.tipo_atendimento || 'Atendimento'}`,
+    status: status || 'Status não informado'
+  }
+}
+
+async function carregarAgendamentos() {
+  carregandoAgendamentos.value = true
+  erroAgendamentos.value = ''
+  sucessoAgendamentos.value = ''
+
+  try {
+    const resposta = await fetch(API_AGENDAMENTO_INSTITUICAO_ME_URL, {
+      headers: cabecalhos()
+    })
+    const dados = await resposta.json()
+
+    if (!resposta.ok) {
+      throw new Error(dados.message || `Erro ${resposta.status}`)
+    }
+
+    const registros = dados.response?.agendamento
+    if (!dados.status || !Array.isArray(registros)) {
+      throw new Error(dados.message || 'A resposta de agendamentos está em um formato inválido.')
+    }
+
+    agendamentos.value = registros
+      .map(mapearAgendamento)
+      .sort((a, b) => a.data.localeCompare(b.data) || a.horario.localeCompare(b.horario))
+  } catch (erro) {
+    erroAgendamentos.value = erro instanceof TypeError
+      ? `Não foi possível acessar a API de agendamentos em ${API_AGENDAMENTO_INSTITUICAO_ME_URL}.`
+      : erro.message || 'Não foi possível carregar os atendimentos.'
+  } finally {
+    carregandoAgendamentos.value = false
+  }
+}
+
+async function carregarHorarios() {
+  carregandoHorarios.value = true
+  erroHorarios.value = ''
+
+  try {
+    const resposta = await fetch(API_HORARIO_AGENDA_URL, { headers: cabecalhos() })
+    const dados = await resposta.json()
+    if (!resposta.ok) {
+      throw new Error(dados.message || `Erro ${resposta.status}`)
+    }
+
+    const horarios = dados.response?.horario
+    if (!dados.status || !Array.isArray(horarios)) {
+      throw new Error(dados.message || 'A resposta da agenda está em um formato inválido.')
+    }
+
+    horariosCadastrados.value = horarios
+      .map(mapearHorario)
+      .sort((a, b) => a.data.localeCompare(b.data) || a.horario.localeCompare(b.horario))
+  } catch (erro) {
+    erroHorarios.value = erro instanceof TypeError
+      ? `Não foi possível acessar a API de agenda em ${API_HORARIO_AGENDA_URL}. Verifique se o backend está ativo e se o CORS permite esta origem.`
+      : erro.message || 'Não foi possível carregar os horários.'
+  } finally {
+    carregandoHorarios.value = false
+  }
+}
+
+onMounted(() => {
+  void carregarEtapas()
+  void carregarHorarios()
+  void carregarAgendamentos()
+})
 
 const agendamentosFiltrados = computed(() => {
   if (secaoAgenda.value === 'Horários cadastrados') return []
@@ -310,25 +358,86 @@ const agendamentosFiltrados = computed(() => {
   return agendamentos.value.filter(item => item.data === dataSelecionada.value)
 })
 
+const etapasDeHorario = computed(() => {
+  return [...new Set(horariosCadastrados.value.map(item => item.etapa).filter(Boolean))]
+})
+
 const horariosFiltrados = computed(() => {
   return horariosCadastrados.value.filter(item => {
     const dataCorreta = item.data === dataSelecionada.value
     const etapaCorreta = filtroEtapa.value === 'Todas'
-      || item.etapa?.includes(filtroEtapa.value)
+      || item.etapa === filtroEtapa.value
     const statusCorreto = filtroStatus.value === 'Todos'
-      || (filtroStatus.value === 'Lotado' && item.status === 'Lotado')
-      || (filtroStatus.value === 'Disponível' && item.status.startsWith('Disponível'))
+      || (filtroStatus.value === 'Ocupado' && !item.disponivel)
+      || (filtroStatus.value === 'Disponível' && item.disponivel)
 
     return dataCorreta && etapaCorreta && statusCorreto
   })
 })
 
+const horariosNaSemana = computed(() => {
+  const selecionada = new Date(`${dataSelecionada.value}T12:00:00`)
+  const inicioSemana = new Date(selecionada)
+  inicioSemana.setDate(selecionada.getDate() - ((selecionada.getDay() + 6) % 7))
+  const fimSemana = new Date(inicioSemana)
+  fimSemana.setDate(inicioSemana.getDate() + 7)
+  const inicioISO = formatarDataISO(inicioSemana)
+  const fimISO = formatarDataISO(fimSemana)
+
+  return horariosCadastrados.value.filter(item => item.data >= inicioISO && item.data < fimISO)
+})
+
+const vagasOcupadasNaSemana = computed(() => {
+  return horariosNaSemana.value.filter(item => !item.disponivel).length
+})
+
+const vagasDisponiveisNaSemana = computed(() => {
+  return horariosNaSemana.value.filter(item => item.disponivel).length
+})
+
+const percentualOcupadoNaSemana = computed(() => {
+  if (!horariosNaSemana.value.length) return 0
+  return Math.round((vagasOcupadasNaSemana.value / horariosNaSemana.value.length) * 100)
+})
+
+async function atualizarStatusAgendamento(item, idStatus) {
+  erroAgendamentos.value = ''
+  sucessoAgendamentos.value = ''
+  agendamentoEmAtualizacao.value = item.id
+
+  try {
+    const resposta = await fetch(`${API_BASE}/agendamento/${item.id}`, {
+      method: 'PUT',
+      headers: cabecalhos(),
+      body: JSON.stringify({ id_status_agendamento: idStatus })
+    })
+    const texto = resposta.status === 204 ? '' : await resposta.text()
+    const dados = texto ? JSON.parse(texto) : null
+
+    if (!resposta.ok) {
+      throw new Error(dados?.message || texto || `Erro ${resposta.status}`)
+    }
+    if (dados?.status === false) {
+      throw new Error(dados.message || 'Não foi possível atualizar o agendamento.')
+    }
+
+    item.status = statusAgendamentoPorId(idStatus)
+    sucessoAgendamentos.value = `Agendamento ${item.status.toLocaleLowerCase('pt-BR')}.`
+  } catch (erro) {
+    erroAgendamentos.value = erro instanceof TypeError
+      ? 'Não foi possível conectar à API para atualizar o agendamento.'
+      : erro.message || 'Não foi possível atualizar o agendamento.'
+  } finally {
+    agendamentoEmAtualizacao.value = null
+  }
+}
+
 function aceitarAgendamento(item) {
-  item.status = 'Confirmado'
+  return atualizarStatusAgendamento(item, 2)
 }
 
 function recusarAgendamento(item) {
-  item.status = 'Cancelado'
+  return atualizarStatusAgendamento(item, 3)
 }
 
 /* ===================== Navegação de datas ===================== */
@@ -337,6 +446,18 @@ const novoHorario = ref({
   id_etapa: '',
   horario: '09:00'
 })
+const seletorEtapaAberto = ref(false)
+
+const etapaSelecionada = computed(() => {
+  return etapasAgendaveis.value.find(
+    etapa => String(etapa.id) === String(novoHorario.value.id_etapa)
+  )
+})
+
+function selecionarEtapa(id) {
+  novoHorario.value.id_etapa = String(id)
+  seletorEtapaAberto.value = false
+}
 
 // se a data do formulário for hoje, o seletor de hora não aceita horas que já passaram
 const minHorario = computed(() => {
@@ -453,18 +574,17 @@ async function criarHorario(formulario) {
     return
   }
 
-  const horarioCompleto = formulario.horario.length === 5
-    ? `${formulario.horario}:00`
-    : formulario.horario
+  const horarioParaApi = formulario.horario.slice(0, 5)
+  const horarioParaValidacao = `${horarioParaApi}:00`
 
-  if (horarioNoPassado(diaISO, horarioCompleto)) {
+  if (horarioNoPassado(diaISO, horarioParaValidacao)) {
     erroFormulario.value = 'Não é possível cadastrar um horário em data ou hora que já passou.'
     return
   }
 
   const payload = {
     dia: diaISO,
-    horario: horarioCompleto,
+    horario: horarioParaApi,
     id_etapa: Number(formulario.id_etapa)
   }
 
@@ -476,23 +596,28 @@ async function criarHorario(formulario) {
       body: JSON.stringify(payload)
     })
 
-    if (!resposta.ok) {
-      const texto = await resposta.text()
-      throw new Error(texto || `Erro ${resposta.status}`)
+    const textoResposta = resposta.status === 204 ? '' : await resposta.text()
+    const resultado = textoResposta ? JSON.parse(textoResposta) : null
+    if (!resposta.ok || resultado?.status === false) {
+      throw new Error(resultado?.message || textoResposta || `Erro ${resposta.status}`)
     }
 
-    const criado = await resposta.json().catch(() => ({}))
+    const criado = resultado?.response?.horario
+      ?? resultado?.response
+      ?? resultado
+      ?? {}
     const etapa = etapasAgendaveis.value.find(e => e.id === payload.id_etapa)
 
     horariosCadastrados.value.push({
-      id: criado.id ?? Date.now(),
+      id: criado.id_horario ?? criado.id ?? Date.now(),
       data: payload.dia,
       horario: payload.horario.slice(0, 5),
-      horarioFim: '',
       jornada: etapa?.jornadaNome || '',
       etapa: etapa?.titulo || '',
       agendamentos: [],
-      status: 'Disponível (2 livres)'
+      disponivel: true,
+      encerrado: false,
+      status: 'Disponível'
     })
 
     sucessoFormulario.value = 'Horário criado com sucesso!'
@@ -516,7 +641,7 @@ async function criarHorario(formulario) {
         <div>
           <p class="text-[13px] text-[#94A3B8]">Horários na Semana</p>
           <div class="mt-[4px] flex items-end gap-[6px]">
-            <strong class="text-[28px] leading-none text-slate-700">38</strong>
+            <strong class="text-[28px] leading-none text-slate-700">{{ horariosNaSemana.length }}</strong>
             <span class="pb-[2px] text-[11px] text-[#94A3B8]">slots</span>
           </div>
         </div>
@@ -532,8 +657,8 @@ async function criarHorario(formulario) {
         <div>
           <p class="text-[13px] text-[#94A3B8]">Vagas Ocupadas</p>
           <div class="mt-[4px] flex items-end gap-[8px]">
-            <strong class="text-[28px] leading-none text-slate-700">29</strong>
-            <span class="pb-[2px] text-[11px] text-[#22A06B]">76%</span>
+            <strong class="text-[28px] leading-none text-slate-700">{{ vagasOcupadasNaSemana }}</strong>
+            <span class="pb-[2px] text-[11px] text-[#22A06B]">{{ percentualOcupadoNaSemana }}%</span>
           </div>
         </div>
         <div class="flex h-[38px] w-[38px] items-center justify-center rounded-full bg-[#ECFDF3] text-[#22A06B]">
@@ -545,7 +670,7 @@ async function criarHorario(formulario) {
         <div>
           <p class="text-[13px] text-[#94A3B8]">Vagas Disponíveis</p>
           <div class="mt-[4px] flex items-end gap-[8px]">
-            <strong class="text-[28px] leading-none text-slate-700">9</strong>
+            <strong class="text-[28px] leading-none text-slate-700">{{ vagasDisponiveisNaSemana }}</strong>
             <span class="pb-[2px] text-[11px] text-[#E37A86]">livres</span>
           </div>
         </div>
@@ -684,8 +809,9 @@ async function criarHorario(formulario) {
           class="h-[38px] w-full appearance-none rounded-[8px] border border-borda bg-white px-[14px] pr-[36px] text-[13px] text-[#64748B] outline-none focus:border-[#CBD5E1] focus:ring-0"
         >
           <option value="Todas">Todas as etapas</option>
-          <option value="Coleta">Coleta</option>
-          <option value="Orientação">Orientação</option>
+          <option v-for="etapa in etapasDeHorario" :key="etapa" :value="etapa">
+            {{ etapa }}
+          </option>
         </select>
         <svg class="pointer-events-none absolute right-[12px] top-1/2 h-[14px] w-[14px] -translate-y-1/2 text-[#94A3B8]" viewBox="0 0 16 16" fill="none" aria-hidden="true">
           <path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
@@ -698,7 +824,7 @@ async function criarHorario(formulario) {
           class="h-[38px] w-full appearance-none rounded-[8px] border border-borda bg-white px-[14px] pr-[36px] text-[13px] text-[#64748B] outline-none focus:border-[#CBD5E1] focus:ring-0"
         >
           <option value="Todos">Todos os status</option>
-          <option value="Lotado">Lotado</option>
+          <option value="Ocupado">Ocupado</option>
           <option value="Disponível">Disponível</option>
         </select>
         <svg class="pointer-events-none absolute right-[12px] top-1/2 h-[14px] w-[14px] -translate-y-1/2 text-[#94A3B8]" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -709,9 +835,7 @@ async function criarHorario(formulario) {
 
     <div class="grid grid-cols-1 items-stretch gap-[24px] xl:grid-cols-[minmax(0,1fr)_320px]">
       <article class="rounded-[16px] border border-borda bg-white p-[20px] shadow-[0_1px_2px_rgba(15,23,42,0.02)]">
-        <h2 class="mb-[16px] text-[18px] font-bold">
-          {{ secaoAgenda }}
-        </h2>
+        <h2 class="mb-[16px] text-[18px] font-bold">{{ secaoAgenda }}</h2>
 
         <div class="flex flex-col gap-[12px]">
           <template v-if="secaoAgenda === 'Horários cadastrados'">
@@ -733,12 +857,19 @@ async function criarHorario(formulario) {
                     <path d="M6 3.5V6.25L8 7.25" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
                   </svg>
                 </span>
-                {{ item.horario }}<template v-if="item.horarioFim"> - {{ item.horarioFim }}</template>
+                {{ item.horario }}
               </div>
               <div class="min-w-0">
-                <p class="text-[12px] font-medium text-slate-700">{{ item.jornada || 'Etapa não informada' }}</p>
-                <p class="mt-[4px] w-fit rounded-full bg-[#FFF3F4] px-[8px] py-[3px] text-[9px] text-[#B46A6A]">
+                <p v-if="item.jornada" class="text-[12px] font-medium text-slate-700">{{ item.jornada }}</p>
+                <p
+                  v-if="item.etapa"
+                  class="mt-[4px] w-fit rounded-full bg-[#FFF3F4] px-[8px] py-[3px] text-[9px] text-[#B46A6A]"
+                  :class="{ 'mt-0': !item.jornada }"
+                >
                   <span class="mr-[4px] text-materna">●</span>{{ item.etapa }}
+                </p>
+                <p v-if="!item.etapa && !item.jornada" class="text-[12px] text-texto-claro">
+                  Etapa não informada
                 </p>
               </div>
               <div class="flex min-w-0 flex-wrap gap-[6px] pr-[12px]">
@@ -756,10 +887,10 @@ async function criarHorario(formulario) {
               <div>
                 <span
                   class="rounded-full px-[8px] py-[4px] text-[10px]"
-                  :class="item.status.startsWith('Disponível')
+                  :class="item.disponivel
                     ? 'border border-[#8CD8B9] bg-[#F0FBF7] text-[#459E7E]'
-                    : item.status === 'Lotado'
-                      ? 'bg-[#FEECEF] text-[#D85F68]'
+                    : item.encerrado
+                      ? 'bg-[#F1F5F9] text-[#64748B]'
                       : 'bg-[#FFF1E7] text-[#D58A55]'"
                 >
                   {{ item.status }}
@@ -767,7 +898,19 @@ async function criarHorario(formulario) {
               </div>
             </div>
             <p
-              v-if="horariosFiltrados.length === 0"
+              v-if="carregandoHorarios"
+              class="py-[30px] text-center text-[14px] text-texto-claro"
+            >
+              Carregando horários...
+            </p>
+            <p
+              v-else-if="erroHorarios"
+              class="py-[30px] text-center text-[14px] text-[#DC2626]"
+            >
+              {{ erroHorarios }}
+            </p>
+            <p
+              v-else-if="horariosFiltrados.length === 0"
               class="py-[30px] text-center text-[14px] text-texto-claro"
             >
               Nenhum horário cadastrado para esta data.
@@ -775,6 +918,25 @@ async function criarHorario(formulario) {
           </template>
 
           <template v-if="secaoAgenda === 'Atendimentos do dia'">
+            <p
+              v-if="carregandoAgendamentos"
+              class="py-[30px] text-center text-[14px] text-texto-claro"
+            >
+              Carregando atendimentos...
+            </p>
+            <p
+              v-if="erroAgendamentos"
+              class="py-[12px] text-center text-[13px] text-[#DC2626]"
+            >
+              {{ erroAgendamentos }}
+            </p>
+            <p
+              v-if="sucessoAgendamentos"
+              class="py-[8px] text-center text-[12px] text-[#3BAA62]"
+            >
+              {{ sucessoAgendamentos }}
+            </p>
+
             <div
               v-for="item in agendamentosFiltrados"
               :key="item.id"
@@ -790,24 +952,33 @@ async function criarHorario(formulario) {
                 <p class="mt-[2px] text-[11px] text-texto-claro">{{ item.descricao }}</p>
               </div>
 
-              <div v-if="item.status === 'Pendente'" class="mr-[8px] flex items-center gap-[8px]">
-                <span class="flex h-[34px] items-center gap-[7px] rounded-full border border-[#FED7AA] bg-[#FFF7ED] px-[10px] text-[12px] font-medium text-[#C86A32]">
-                  <span class="h-[7px] w-[7px] rounded-full bg-[#F97316]"></span>
-                  Pendente
+              <div class="mr-[8px] flex flex-wrap items-center gap-[8px]">
+                <span
+                  class="flex h-[34px] items-center gap-[7px] rounded-full border px-[10px] text-[12px] font-medium"
+                  :class="classeStatusAgendamento(item.status)"
+                >
+                  <span
+                    class="h-[7px] w-[7px] rounded-full"
+                    :class="pontoStatusAgendamento(item.status)"
+                  ></span>
+                  {{ item.status }}
                 </span>
+                <template v-if="item.status === 'Pendente'">
                 <button
                   type="button"
-                  class="flex h-[34px] items-center gap-[5px] rounded-[7px] border border-[#BDE9C9] bg-[#ECFDF3] px-[10px] text-[12px] font-medium text-[#3BAA62] transition-colors hover:bg-[#DDF7E5]"
+                  :disabled="agendamentoEmAtualizacao !== null"
+                  class="flex h-[34px] items-center gap-[5px] rounded-[7px] border border-emerald-200 bg-emerald-50 px-[10px] text-[12px] font-medium text-emerald-700 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-60"
                   @click="aceitarAgendamento(item)"
                 >
                   <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
                     <path d="M2.25 6L4.75 8.5L9.75 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
                   </svg>
-                  Aceitar
+                  {{ agendamentoEmAtualizacao === item.id ? 'Salvando...' : 'Aceitar' }}
                 </button>
                 <button
                   type="button"
-                  class="flex h-[34px] items-center gap-[5px] rounded-[7px] border border-[#FECACA] bg-[#FEF2F2] px-[10px] text-[12px] font-medium text-[#DC2626] transition-colors hover:bg-[#FFE7E7]"
+                  :disabled="agendamentoEmAtualizacao !== null"
+                  class="flex h-[34px] items-center gap-[5px] rounded-[7px] border border-rose-200 bg-rose-50 px-[10px] text-[12px] font-medium text-rose-700 transition-colors hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-60"
                   @click="recusarAgendamento(item)"
                 >
                   <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
@@ -815,25 +986,12 @@ async function criarHorario(formulario) {
                   </svg>
                   Recusar
                 </button>
+                </template>
               </div>
-
-              <span
-                v-else
-                class="mr-[8px] flex w-[112px] items-center justify-center gap-[6px] rounded-full border px-[8px] py-[4px] text-[12px]"
-                :class="item.status === 'Confirmado'
-                  ? 'border-[#BDE9C9] bg-[#ECFDF3] text-[#3BAA62]'
-                  : 'border-[#FECACA] bg-[#FEF2F2] text-[#DC2626]'"
-              >
-                <span
-                  class="h-[6px] w-[6px] rounded-full"
-                  :class="item.status === 'Confirmado' ? 'bg-[#55B87A]' : 'bg-[#EF4444]'"
-                ></span>
-                {{ item.status }}
-              </span>
             </div>
 
             <p
-              v-if="agendamentosFiltrados.length === 0"
+              v-if="!carregandoAgendamentos && !erroAgendamentos && agendamentosFiltrados.length === 0"
               class="py-[30px] text-center text-[14px] text-texto-claro"
             >
               Nenhum atendimento encontrado para esta data.
@@ -929,25 +1087,73 @@ async function criarHorario(formulario) {
             </div>
 
             <div>
-              <label class="mb-[4px] block text-[12px]">Etapa da jornada</label>
-              <select
-                v-model="novoHorario.id_etapa"
-                :disabled="carregandoEtapas"
-                class="h-[40px] w-full rounded-[7px] border border-borda bg-white px-[12px] text-[12px] outline-none focus:border-materna disabled:opacity-60"
+              <label id="etapa-jornada-label" class="mb-[4px] block text-[12px]">
+                Etapa da jornada
+              </label>
+              <div
+                class="relative"
+                @keydown.esc="seletorEtapaAberto = false"
               >
-                <option value="">
-                  {{ carregandoEtapas ? 'Carregando etapas...' : 'Selecione uma etapa' }}
-                </option>
-                <optgroup
-                  v-for="jornada in jornadasAgendaveis"
-                  :key="jornada.id"
-                  :label="jornada.nome"
+                <button
+                  type="button"
+                  role="combobox"
+                  aria-labelledby="etapa-jornada-label"
+                  aria-haspopup="listbox"
+                  :aria-expanded="seletorEtapaAberto"
+                  :disabled="carregandoEtapas || jornadasAgendaveis.length === 0"
+                  class="flex h-[42px] w-full items-center justify-between rounded-[8px] border border-borda bg-white px-[12px] text-left text-[12px] text-slate-700 outline-none transition-colors hover:border-[#CBD5E1] focus:border-materna focus:ring-2 focus:ring-[#DE6B72]/15 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"
+                  @click="seletorEtapaAberto = !seletorEtapaAberto"
                 >
-                  <option v-for="etapa in jornada.etapas" :key="etapa.id" :value="etapa.id">
-                    {{ etapa.titulo }}
-                  </option>
-                </optgroup>
-              </select>
+                  <span :class="{ 'text-slate-400': !etapaSelecionada }">
+                    {{ carregandoEtapas
+                      ? 'Carregando etapas...'
+                      : etapaSelecionada?.titulo || 'Selecione uma etapa' }}
+                  </span>
+                  <svg
+                    class="ml-[8px] h-[16px] w-[16px] shrink-0 text-slate-400 transition-transform"
+                    :class="{ 'rotate-180': seletorEtapaAberto }"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    aria-hidden="true"
+                  >
+                    <path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </button>
+
+                <div
+                  v-if="seletorEtapaAberto"
+                  role="listbox"
+                  aria-labelledby="etapa-jornada-label"
+                  class="absolute left-0 right-0 top-[48px] z-30 max-h-[280px] overflow-y-auto rounded-[10px] border border-borda bg-white py-[5px] shadow-[0_12px_30px_rgba(15,23,42,0.14)]"
+                >
+                  <div v-for="jornada in jornadasAgendaveis" :key="jornada.id">
+                    <p class="sticky top-0 border-y border-slate-100 bg-slate-50 px-[12px] py-[8px] text-[10px] font-bold uppercase tracking-[0.04em] text-slate-500">
+                      {{ jornada.nome }}
+                    </p>
+                    <button
+                      v-for="etapa in jornada.etapas"
+                      :key="etapa.id"
+                      type="button"
+                      role="option"
+                      :aria-selected="String(novoHorario.id_etapa) === String(etapa.id)"
+                      class="flex min-h-[38px] w-full items-center justify-between px-[12px] py-[8px] text-left text-[12px] transition-colors"
+                      :class="String(novoHorario.id_etapa) === String(etapa.id)
+                        ? 'bg-[#FFF2F3] font-semibold text-[#C95B64]'
+                        : 'text-slate-700 hover:bg-slate-50'"
+                      @click="selecionarEtapa(etapa.id)"
+                    >
+                      <span>{{ etapa.titulo }}</span>
+                      <span
+                        v-if="String(novoHorario.id_etapa) === String(etapa.id)"
+                        class="ml-[8px] text-[13px] text-materna"
+                        aria-hidden="true"
+                      >
+                        ✓
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </div>
               <p
                 v-if="!carregandoEtapas && jornadasAgendaveis.length === 0"
                 class="mt-[4px] text-[11px] text-[#94A3B8]"
