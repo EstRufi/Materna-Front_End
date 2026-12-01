@@ -151,6 +151,21 @@ export async function cancelarJornada(id, idDoadora) {
     }, true)
 }
 
+export async function aceitarDocumento(idDocumento) {
+    return await requisicaoApi(`documento/${idDocumento}/aceitar`, {
+        method: 'PATCH',
+    }, true)
+}
+
+export async function recusarDocumento(idDocumento, motivoRecusa) {
+    return await requisicaoApi(`documento/${idDocumento}/recusar`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+            motivo_recusa: motivoRecusa
+        }),
+    }, true)
+}
+
 export async function vincularEtapaDoadora(doadora, etapa, idInstituicao) {
     return await requisicaoApi('vinculo-etapa-doadora/', {
         method: 'POST',

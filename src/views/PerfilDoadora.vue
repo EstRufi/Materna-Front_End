@@ -8,7 +8,9 @@ import {
   concluirCiclo as concluirCicloApi,
   calcularProgressoJornada,
   vincularEtapaDoadora,
-  cancelarJornada as cancelarJornadaApi
+  cancelarJornada as cancelarJornadaApi,
+  aceitarDocumento as aceitarDocumentoApi,
+  recusarDocumento as recusarDocumentoApi
 } from '@/services/doadoraService'
 import { buscarMinhaInstituicao } from '@/services/instituicaoService'
 
@@ -248,39 +250,85 @@ async function vincularColeta(etapa) {
     })
 }
 
-function atualizarStatusDocumento(documento, status) {
+async function atualizarStatusDocumento(documento, status) {
     if (status === 'Recusado') {
         documentoSelecionado.value = documento
         motivoRecusa.value = ''
+        erroAcao.value = ''
         mostrarDialogRecusa.value = true
         return
     }
 
-    executarAcao(`documento-${documento.id}`, () => {
+    const idDocumento = documento.id_documento ?? documento.id
+
+    if (!idDocumento) {
+        erroAcao.value = 'Não foi possível identificar o documento.'
+        return
+    }
+
+    await executarAcao(`documento-${idDocumento}`, async () => {
+        const resposta = await aceitarDocumentoApi(idDocumento)
+
+        if (!resposta || resposta.status === false) {
+            throw new Error(
+                resposta?.message || 'Não foi possível aceitar o documento.'
+            )
+        }
+
         documento.status = 'Aceito'
         documento.id_status_documento = 2
         documento.is_aprovado = true
         documento.motivo_recusa = null
-        sucessoAcao.value = 'Documento aceito.'
+
+        sucessoAcao.value = 'Documento aceito com sucesso.'
     })
 }
 
-function confirmarRecusaDocumento() {
+async function confirmarRecusaDocumento() {
     const motivo = motivoRecusa.value.trim()
+
     if (!motivo) {
         erroAcao.value = 'Informe o motivo da recusa do documento.'
         return
     }
 
-    executarAcao(`documento-${documentoSelecionado.value.id}`, () => {
-        documentoSelecionado.value.status = 'Recusado'
-        documentoSelecionado.value.id_status_documento = 3
-        documentoSelecionado.value.motivo_recusa = motivo
-        documentoSelecionado.value.is_aprovado = false
+    if (motivo.length > 255) {
+        erroAcao.value = 'O motivo deve ter no máximo 255 caracteres.'
+        return
+    }
+
+    if (!documentoSelecionado.value) {
+        erroAcao.value = 'Nenhum documento foi selecionado.'
+        return
+    }
+
+    const documento = documentoSelecionado.value
+    const idDocumento = documento.id_documento ?? documento.id
+
+    if (!idDocumento) {
+        erroAcao.value = 'Não foi possível identificar o documento.'
+        return
+    }
+
+    await executarAcao(`documento-${idDocumento}`, async () => {
+        const resposta = await recusarDocumentoApi(idDocumento, motivo)
+
+        if (!resposta || resposta.status === false) {
+            throw new Error(
+                resposta?.message || 'Não foi possível recusar o documento.'
+            )
+        }
+
+        documento.status = 'Recusado'
+        documento.id_status_documento = 3
+        documento.motivo_recusa = motivo
+        documento.is_aprovado = false
+
         mostrarDialogRecusa.value = false
         documentoSelecionado.value = null
         motivoRecusa.value = ''
-        sucessoAcao.value = 'Documento recusado.'
+
+        sucessoAcao.value = 'Documento recusado com sucesso.'
     })
 }
 
