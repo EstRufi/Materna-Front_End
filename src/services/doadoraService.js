@@ -1,19 +1,110 @@
 import { requisicaoApi } from './api'
 import { listarDoadorasInstituicao } from '@/services/instituicaoService'
 
+
+function normalizarTexto(texto) {
+    return String(texto ?? '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+}
+
+function obterEtapasUnicas(etapas = []) {
+    const unicas = new Map()
+
+    for (const etapa of etapas) {
+        const identificador = etapa.id_etapa
+            ? `id-${etapa.id_etapa}`
+            : `${normalizarTexto(etapa.titulo)}-${etapa.ordem}`
+
+        if (!unicas.has(identificador)) {
+            unicas.set(identificador, etapa)
+        }
+    }
+
+    return [...unicas.values()]
+}
+
 export function calcularProgressoJornada(doadora) {
     const jornada = doadora?.jornada
 
-    const totalEtapas = Number(jornada?.total_etapas ?? 0)
-    const etapasFeitas = Number(jornada?.total_etapas_feitas ?? 0)
+    if (!jornada) return 0
 
-    if (totalEtapas <= 0) return 0
+    const feitas = jornada.etapas_feitas ?? []
+    const faltantes = jornada.etapas_faltantes ?? []
+
+    // Considera as etapas vinculadas, sem contar repetições de ciclos.
+    const etapasVinculadas = obterEtapasUnicas(feitas)
+
+    const todasEtapas = obterEtapasUnicas([
+        ...feitas,
+        ...faltantes
+    ])
+
+    const total = Math.max(
+        Number(jornada.total_etapas ?? 0),
+        todasEtapas.length
+    )
+
+    if (total <= 0) return 0
 
     return Math.min(
         100,
-        Math.max(0, Math.round((etapasFeitas / totalEtapas) * 100))
+        Math.round((etapasVinculadas.length / total) * 100)
     )
 }
+
+export function identificarStatusDoadora(doadora) {
+    const jornada = doadora?.jornada
+
+    if (!jornada) return 'Iniciada'
+
+    const feitas = jornada.etapas_feitas ?? []
+    const faltantes = jornada.etapas_faltantes ?? []
+
+    const etapasFeitasUnicas = obterEtapasUnicas(feitas)
+
+    const concluidas = obterEtapasUnicas(
+        feitas.filter(etapa => etapa.data_conclusao)
+    )
+
+    const todasEtapas = obterEtapasUnicas([
+        ...feitas,
+        ...faltantes
+    ])
+
+    const total = Math.max(
+        Number(jornada.total_etapas ?? 0),
+        todasEtapas.length
+    )
+
+    if (
+        total > 0 &&
+        faltantes.length === 0 &&
+        concluidas.length >= total
+    ) {
+        return 'Finalizada'
+    }
+
+    const chegouNaColeta = feitas.some(etapa => {
+        const titulo = normalizarTexto(etapa.titulo)
+
+        return titulo.includes('coleta') ||
+               titulo.includes('doacao de leite')
+    })
+
+    if (chegouNaColeta) return 'Ativas'
+
+    if (
+        etapasFeitasUnicas.length <= 1 &&
+        concluidas.length === 0
+    ) {
+        return 'Iniciada'
+    }
+
+    return 'Em andamento'
+}
+
 
 export async function listarDoadoras() {
     return await listarDoadorasInstituicao()
@@ -57,6 +148,18 @@ export async function cancelarJornada(id, idDoadora) {
         body: JSON.stringify({
             id_doadora: Number(idDoadora),
         }),
+    }, true)
+}
+
+export async function vincularEtapaDoadora(doadora, etapa, idInstituicao) {
+    return await requisicaoApi('vinculo-etapa-doadora/', {
+        method: 'POST',
+        body: JSON.stringify({
+            id_doadora: Number(doadora.id),
+            id_etapa: Number(etapa.id_etapa),
+            id_instituicao: Number(idInstituicao),
+            id_jornada: Number(doadora.jornada.id)
+        })
     }, true)
 }
 

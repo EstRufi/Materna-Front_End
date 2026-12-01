@@ -35,12 +35,27 @@ export async function atualizarInstituicao(id, dados) {
 }
 
 
+
 export async function listarDoadorasInstituicao() {
-    const resposta = await requisicaoApi('instituicao/1/doadoras', {}, true)
+    const instituicao = await buscarMinhaInstituicao()
+
+    console.log('Instituição identificada:', instituicao)
+
+    if (!instituicao?.id) {
+        console.error('Não foi possível identificar a instituição.')
+        return []
+    }
+
+    const resposta = await requisicaoApi(
+        `instituicao/${instituicao.id}/doadoras`,
+        {},
+        true
+    )
 
     console.log('Resposta das doadoras:', resposta)
 
     if (!resposta || !resposta.status) return []
 
-    return resposta.response.doadoras ?? []
+    return resposta.response?.doadoras ?? []
 }
+
