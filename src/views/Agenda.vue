@@ -371,8 +371,8 @@ const horariosFiltrados = computed(() => {
       || (filtroStatus.value === 'Ocupado' && !item.disponivel)
       || (filtroStatus.value === 'Disponível' && item.disponivel)
 
-    return dataCorreta && etapaCorreta && statusCorreto
-  })
+        return dataCorreta && etapaCorreta && statusCorreto
+    })
 })
 
 const horariosNaSemana = computed(() => {
@@ -655,7 +655,7 @@ async function criarHorario(formulario) {
 
       <article class="flex h-[90px] items-center justify-between rounded-[10px] border border-borda bg-white px-[20px]">
         <div>
-          <p class="text-[13px] text-[#94A3B8]">Vagas Ocupadas</p>
+          <p class="text-[13px] text-[#94A3B8]">Horários Indisponíveis</p>
           <div class="mt-[4px] flex items-end gap-[8px]">
             <strong class="text-[28px] leading-none text-slate-700">{{ vagasOcupadasNaSemana }}</strong>
             <span class="pb-[2px] text-[11px] text-[#22A06B]">{{ percentualOcupadoNaSemana }}%</span>
@@ -826,6 +826,7 @@ async function criarHorario(formulario) {
           <option value="Todos">Todos os status</option>
           <option value="Ocupado">Ocupado</option>
           <option value="Disponível">Disponível</option>
+          <option value="Indisponível">Indisponível</option>
         </select>
         <svg class="pointer-events-none absolute right-[12px] top-1/2 h-[14px] w-[14px] -translate-y-1/2 text-[#94A3B8]" viewBox="0 0 16 16" fill="none" aria-hidden="true">
           <path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
@@ -857,6 +858,7 @@ async function criarHorario(formulario) {
                     <path d="M6 3.5V6.25L8 7.25" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
                   </svg>
                 </span>
+                {{ item.horario }}
                 {{ item.horario }}
               </div>
               <div class="min-w-0">
