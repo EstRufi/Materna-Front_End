@@ -42,6 +42,24 @@ watch(
         try {
             const perfil = await buscarPerfilDoadora(id)
             doadora.value = perfil ? structuredClone(perfil) : null
+
+            console.log('JORNADA COMPLETA:', JSON.stringify(perfil?.jornada, null, 2))
+
+console.table(
+    (perfil?.jornada?.etapas_feitas ?? []).concat(
+        perfil?.jornada?.etapas_faltantes ?? []
+    ).map(etapa => ({
+        ordem: etapa.ordem,
+        titulo: etapa.titulo,
+        quantidadeDocumentos: etapa.documentos?.length ?? 0,
+        documentos: etapa.documentos?.map(doc => ({
+            id: doc.id_documento ?? doc.id,
+            nome: doc.nome ?? doc.titulo,
+            status: doc.status,
+            url: doc.url
+        }))
+    }))
+)
             const etapaColeta = perfil?.jornada?.etapas_feitas?.find((etapa) =>
                 etapa.titulo?.toLocaleLowerCase('pt-BR').includes('coleta') ||
                 etapa.titulo?.toLocaleLowerCase('pt-BR').includes('doação de leite')
