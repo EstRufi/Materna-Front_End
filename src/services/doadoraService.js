@@ -118,15 +118,6 @@ export async function buscarPerfilDoadora(id) {
     ) ?? null
 }
 
-export async function atualizarDataConclusao(id, dataConclusao) {
-    return await requisicaoApi(`vinculo-etapa-doadora/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-            data_conclusao: dataConclusao,
-        }),
-    }, true)
-}
-
 export async function definirQuantidadeCiclos(id, quantidade) {
     return await requisicaoApi(`vinculo-etapa-doadora/${id}/ciclos`, {
         method: 'PATCH',
@@ -163,18 +154,6 @@ export async function recusarDocumento(idDocumento, motivoRecusa) {
         body: JSON.stringify({
             motivo_recusa: motivoRecusa
         }),
-    }, true)
-}
-
-export async function vincularEtapaDoadora(doadora, etapa, idInstituicao) {
-    return await requisicaoApi('vinculo-etapa-doadora/', {
-        method: 'POST',
-        body: JSON.stringify({
-            id_doadora: Number(doadora.id),
-            id_etapa: Number(etapa.id_etapa),
-            id_instituicao: Number(idInstituicao),
-            id_jornada: Number(doadora.jornada.id)
-        })
     }, true)
 }
 
@@ -278,4 +257,3 @@ const doadoras = [
         }
     }
 ]
-

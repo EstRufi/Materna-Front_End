@@ -185,7 +185,7 @@ function outrasOpcoesBloqueadas(etapa) {
                             descricao: etapa.descricao,
                             ordem: index + 2,
                             documento: url,
-                            is_repetivel: 1,
+                            is_repetivel: 0,
                             is_agendavel: etapa.agendavel ? 1 : 0,
                             is_obrigatorio: 0,
                             is_solicita_arquivo: etapa.solicitaArquivo ? 1 : 0,

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   buscarPerfilDoadora,
@@ -7,12 +7,10 @@ import {
   identificarStatusDoadora,
   concluirCiclo as concluirCicloApi,
   calcularProgressoJornada,
-  vincularEtapaDoadora,
   cancelarJornada as cancelarJornadaApi,
   aceitarDocumento as aceitarDocumentoApi,
   recusarDocumento as recusarDocumentoApi
 } from '@/services/doadoraService'
-import { buscarMinhaInstituicao } from '@/services/instituicaoService'
 
 const route = useRoute()
 const MAX_CICLOS = 2147483647
@@ -30,6 +28,40 @@ const jornadaEncerrada = ref(false)
 const quantidadeCiclosInput = ref('')
 const erroCiclos = ref('')
 const mensagemCiclos = ref('')
+let atualizandoPerfil = false
+
+async function atualizarPerfilDoadora() {
+    if (atualizandoPerfil) return
+
+    const id = doadora.value?.id ?? route.params.id
+    if (!id) return
+
+    atualizandoPerfil = true
+    try {
+        const perfil = await buscarPerfilDoadora(id)
+        if (!perfil) return
+
+        doadora.value = structuredClone(perfil)
+
+        const etapaColeta = [
+            ...(perfil.jornada?.etapas_feitas ?? []),
+            ...(perfil.jornada?.etapas_faltantes ?? [])
+        ].find((etapa) =>
+            etapa.titulo?.toLocaleLowerCase('pt-BR').includes('coleta') ||
+            etapa.titulo?.toLocaleLowerCase('pt-BR').includes('doação de leite')
+        )
+
+        const focoNaQuantidade =
+            document.activeElement?.getAttribute('aria-label') === 'Quantidade de ciclos'
+        if (etapaColeta && !focoNaQuantidade) {
+            quantidadeCiclosInput.value = String(
+                etapaColeta.ciclo_total ?? etapaColeta.ciclo ?? ''
+            )
+        }
+    } finally {
+        atualizandoPerfil = false
+    }
+}
 
 watch(
     () => route.params.id,
@@ -43,36 +75,13 @@ watch(
             const perfil = await buscarPerfilDoadora(id)
             doadora.value = perfil ? structuredClone(perfil) : null
 
-            console.log('JORNADA COMPLETA:', JSON.stringify(perfil?.jornada, null, 2))
-
-console.table(
-    (perfil?.jornada?.etapas_feitas ?? []).concat(
-        perfil?.jornada?.etapas_faltantes ?? []
-    ).map(etapa => ({
-        ordem: etapa.ordem,
-        titulo: etapa.titulo,
-        quantidadeDocumentos: etapa.documentos?.length ?? 0,
-        documentos: etapa.documentos?.map(doc => ({
-            id: doc.id_documento ?? doc.id,
-            nome: doc.nome ?? doc.titulo,
-            status: doc.status,
-            url: doc.url
-        }))
-    }))
-)
-            const etapaColeta = perfil?.jornada?.etapas_feitas?.find((etapa) =>
+            const etapaColeta = [
+                ...(perfil?.jornada?.etapas_feitas ?? []),
+                ...(perfil?.jornada?.etapas_faltantes ?? [])
+            ].find((etapa) =>
                 etapa.titulo?.toLocaleLowerCase('pt-BR').includes('coleta') ||
                 etapa.titulo?.toLocaleLowerCase('pt-BR').includes('doação de leite')
             )
-console.log(
-    'Etapas concluídas completas:',
-    JSON.stringify(perfil?.jornada?.etapas_feitas, null, 2)
-)
-console.log(
-    'Etapas faltantes completas:',
-    JSON.stringify(perfil?.jornada?.etapas_faltantes, null, 2)
-)
-console.log('Perfil completo:', JSON.stringify(perfil, null, 2))
             quantidadeCiclosInput.value = String(etapaColeta?.ciclo_total ?? etapaColeta?.ciclo ?? '')
         } catch (error) {
             doadora.value = null
@@ -86,6 +95,23 @@ console.log('Perfil completo:', JSON.stringify(perfil, null, 2))
     { immediate: true }
 )
 
+const intervaloAtualizacao = window.setInterval(() => {
+    if (
+        document.visibilityState === 'visible' &&
+        !acaoEmAndamento.value
+    ) {
+        void atualizarPerfilDoadora().catch((error) => {
+            erroAcao.value = error instanceof Error
+                ? error.message
+                : 'Não foi possível atualizar o perfil da doadora.'
+        })
+    }
+}, 15000)
+
+onUnmounted(() => {
+    window.clearInterval(intervaloAtualizacao)
+})
+
 const jornada = computed(() => doadora.value?.jornada)
 
 const statusDoadora = computed(() => {
@@ -95,14 +121,14 @@ const etapas = computed(() => {
     const feitas = (jornada.value?.etapas_feitas ?? []).map((etapa) =>
         reactive({
             ...etapa,
-            concluida: true,
+            concluida: Boolean(etapa.data_conclusao),
         })
     )
 
     const faltantes = (jornada.value?.etapas_faltantes ?? []).map((etapa) =>
         reactive({
             ...etapa,
-            concluida: false,
+            concluida: Boolean(etapa.data_conclusao),
         })
     )
 
@@ -166,9 +192,10 @@ function statusEtapa(etapa) {
 
 function statusDocumento(documento) {
     const status = String(documento.status ?? '').toLocaleLowerCase('pt-BR')
-    if (documento.id_status_documento === 3 || documento.motivo_recusa || status.includes('recus')) return 'Recusado'
+    const idStatusDocumento = Number(documento.id_status_documento)
+    if (idStatusDocumento === 3 || documento.motivo_recusa || status.includes('recus')) return 'Recusado'
     if (
-        documento.id_status_documento === 2 ||
+        idStatusDocumento === 2 ||
         documento.is_aprovado === true ||
         status.includes('aprov') ||
         status.includes('aceit')
@@ -213,61 +240,6 @@ async function executarAcao(chave, acao) {
         acaoEmAndamento.value = ''
     }
 }
-async function vincularColeta(etapa) {
-    if (!doadora.value || !etapa.id_etapa) return
-
-    await executarAcao('vincular-coleta', async () => {
-        // Busca o ID da instituição autenticada
-        const instituicao = await buscarMinhaInstituicao()
-
-        if (!instituicao?.id) {
-            throw new Error('Não foi possível identificar a instituição.')
-        }
-
-        // Cria o vínculo da etapa com a doadora
-        const resposta = await vincularEtapaDoadora(
-            doadora.value,
-            etapa,
-            instituicao.id
-        )
-
-        if (!resposta || resposta.status === false) {
-            throw new Error(
-                resposta?.message ||
-                resposta?.field ||
-                'Não foi possível vincular a etapa Coleta.'
-            )
-        }
-
-        if (!resposta.response?.id) {
-            throw new Error('A API não retornou o ID do novo vínculo.')
-        }
-
-        // Busca novamente o perfil para receber os dados atualizados
-        const perfilAtualizado = await buscarPerfilDoadora(doadora.value.id)
-
-        if (!perfilAtualizado) {
-            throw new Error('O vínculo foi criado, mas não foi possível atualizar o perfil.')
-        }
-
-        doadora.value = structuredClone(perfilAtualizado)
-
-        // Atualiza o campo de quantidade de ciclos
-        const coletaAtualizada = doadora.value.jornada.etapas_feitas.find(
-            item => Number(item.id_etapa) === Number(etapa.id_etapa)
-        )
-
-        quantidadeCiclosInput.value = String(
-            coletaAtualizada?.ciclo_total ?? coletaAtualizada?.ciclo ?? ''
-        )
-
-        erroCiclos.value = ''
-        mensagemCiclos.value = ''
-
-        sucessoAcao.value = 'Etapa Coleta vinculada com sucesso.'
-    })
-}
-
 async function atualizarStatusDocumento(documento, status) {
     if (status === 'Recusado') {
         documentoSelecionado.value = documento
@@ -297,8 +269,8 @@ async function atualizarStatusDocumento(documento, status) {
         documento.id_status_documento = 2
         documento.is_aprovado = true
         documento.motivo_recusa = null
-
-        sucessoAcao.value = 'Documento aceito com sucesso.'
+        sucessoAcao.value = 'Documento aceito. A jornada será atualizada pelo aplicativo mobile.'
+        await atualizarPerfilDoadora()
     })
 }
 
@@ -341,19 +313,13 @@ async function confirmarRecusaDocumento() {
         documento.id_status_documento = 3
         documento.motivo_recusa = motivo
         documento.is_aprovado = false
+        sucessoAcao.value = 'Documento recusado com sucesso.'
 
         mostrarDialogRecusa.value = false
         documentoSelecionado.value = null
         motivoRecusa.value = ''
 
-        sucessoAcao.value = 'Documento recusado com sucesso.'
-    })
-}
-
-function atualizarStatusAgendamento(agendamento, status) {
-    executarAcao(`agendamento-${agendamento.id}`, () => {
-        agendamento.status = status
-        sucessoAcao.value = `Agendamento ${status.toLocaleLowerCase('pt-BR')}.`
+        await atualizarPerfilDoadora()
     })
 }
 
@@ -695,7 +661,7 @@ function ehEtapaDeCiclo(etapa) {
                                     {{ statusEtapa(etapa) }}
                                 </span>
                                 <div v-else class="flex flex-col gap-2 sm:items-end">
-                                    <template v-for="documento in etapa.documentos" :key="documento.id">
+                                    <template v-for="documento in etapa.documentos" :key="documento.id_documento ?? documento.id">
                                         <div class="flex w-full flex-col items-start gap-2 sm:items-end">
                                             <span
                                                 class="inline-flex min-h-6 items-center rounded-full border px-3 py-1 text-[10px] font-semibold"
@@ -765,22 +731,6 @@ function ehEtapaDeCiclo(etapa) {
                                     <span class="rounded-full bg-amber-50 px-2 py-1 text-[9px] text-amber-700">
                                         Pendente
                                     </span>
-                                    <button
-                                        type="button"
-                                        :disabled="Boolean(acaoEmAndamento)"
-                                        class="rounded-md border border-rose-200 px-2.5 py-1 text-[10px] font-medium text-materna transition-colors hover:bg-rose-50 disabled:cursor-wait disabled:opacity-50"
-                                        @click="atualizarStatusAgendamento(agendamento, 'Recusado')"
-                                    >
-                                        Recusar
-                                    </button>
-                                    <button
-                                        type="button"
-                                        :disabled="Boolean(acaoEmAndamento)"
-                                        class="rounded-md bg-materna px-2.5 py-1 text-[10px] font-medium text-white transition-colors hover:bg-rose-600 disabled:cursor-wait disabled:opacity-50"
-                                        @click="atualizarStatusAgendamento(agendamento, 'Aceito')"
-                                    >
-                                        Aceitar
-                                    </button>
                                 </div>
                                 <span
                                     v-else
@@ -792,25 +742,6 @@ function ehEtapaDeCiclo(etapa) {
                                     {{ agendamento.status }}
                                 </span>
                             </div>
-                                                        <!-- Botão para vincular a etapa Coleta -->
-                            <div
-                                v-if="ehEtapaDeCiclo(etapa) && !etapa.id_jornada_doacao && !etapa.concluida"
-                                class="mt-3 border-t border-slate-100 pt-3"
-                            >
-                                <p class="mb-2 text-[10px] text-slate-600">
-                                    Esta etapa ainda não foi vinculada à doadora.
-                                </p>
-
-                                <button
-                                    type="button"
-                                    :disabled="Boolean(acaoEmAndamento)"
-                                    class="rounded-md bg-materna px-3 py-1.5 text-[10px] font-medium text-white disabled:opacity-50"
-                                    @click="vincularColeta(etapa)"
-                                >
-                                    {{ acaoEmAndamento === 'vincular-coleta' ? 'Vinculando...' : 'Vincular etapa Coleta' }}
-                                </button>
-                            </div>
-
                             <div
                                  v-if="ehEtapaDeCiclo(etapa) && etapa.id_jornada_doacao"
                                 class="mt-3 border-t border-slate-100 pt-2"
