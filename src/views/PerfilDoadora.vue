@@ -92,21 +92,28 @@ const statusDoadora = computed(() => {
     return identificarStatusDoadora(doadora.value)
 })
 const etapas = computed(() => {
-    const feitas = (jornada.value?.etapas_feitas ?? []).map((etapa) =>
-        reactive({
-            ...etapa,
-            concluida: true,
-        })
-    )
+    const feitas = jornada.value?.etapas_feitas ?? []
+    const faltantes = jornada.value?.etapas_faltantes ?? []
 
-    const faltantes = (jornada.value?.etapas_faltantes ?? []).map((etapa) =>
-        reactive({
+    return [...feitas, ...faltantes]
+        .filter(etapa => !ehEtapaDeCiclo(etapa))
+        .sort((a, b) => Number(a.ordem ?? 0) - Number(b.ordem ?? 0))
+        .map(etapa => ({
             ...etapa,
-            concluida: false,
-        })
-    )
-
-    return [...feitas, ...faltantes].sort((a, b) => a.ordem - b.ordem)
+            concluida: feitas.some(
+                feita =>
+                    Number(feita.id_etapa) === Number(etapa.id_etapa) &&
+                    Number(feita.id_jornada_doacao) === Number(etapa.id_jornada_doacao)
+            )
+        }))
+        console.table(
+    [...feitas, ...faltantes].map(etapa => ({
+        titulo: etapa.titulo,
+        ordem: etapa.ordem,
+        id_etapa: etapa.id_etapa,
+        id_jornada_doacao: etapa.id_jornada_doacao
+    }))
+)
 })
 
 const progresso = computed(() => {

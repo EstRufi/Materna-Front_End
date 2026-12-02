@@ -6,7 +6,7 @@ export async function listarJornada() {
     if (!resposta || !resposta.status) {
         return []
     }
-
+console.log('JORNADAS CADASTRADAS:', await listarJornada())
     return resposta.response?.jornada ?? []
 }
 
