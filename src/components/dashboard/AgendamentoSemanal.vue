@@ -1,16 +1,30 @@
 <script setup>
 import { computed } from 'vue'
 
-// Aqui pode mudar pela API
-const totalSemanaAtual = 3
-const totalSemanaAnterior = 0
+// const totalSemanaAtual = 3
+// const totalSemanaAnterior = 0
+
+const props = defineProps({
+    agendamentos: {
+        type: Array,
+        default: () => []
+    },
+    totalSemanaAtual: {
+        type: Number,
+        default: 0
+    },
+    totalSemanaAnterior: {
+        type: Number,
+        default: 0
+    }
+})
 
 const dadosValidos = computed(() => {
   return (
-    Number.isFinite(totalSemanaAtual) &&
-    Number.isFinite(totalSemanaAnterior) &&
-    totalSemanaAtual >= 0 &&
-    totalSemanaAnterior >= 0
+    Number.isFinite(props.totalSemanaAtual) &&
+    Number.isFinite(props.totalSemanaAnterior) &&
+    props.totalSemanaAtual >= 0 &&
+    props.totalSemanaAnterior >= 0
   )
 })
 
@@ -20,10 +34,10 @@ const percentualDaSemana = computed(() =>{
     return null
   }
 
-    if (totalSemanaAnterior ===0){
-        return totalSemanaAtual === 0? 0:null
+    if (props.totalSemanaAnterior ===0){
+        return props.totalSemanaAtual === 0? 0:null
     }
-    let envioPercentual = ((totalSemanaAtual- totalSemanaAnterior)/totalSemanaAnterior)*100
+    let envioPercentual = ((props.totalSemanaAtual- props.totalSemanaAnterior)/props.totalSemanaAnterior)*100
     return envioPercentual
 })
 
@@ -49,16 +63,22 @@ const corPeloPercentual = computed(() => {
         return 'text-gray-400'
 })
 
-const agendamento = [
-    {dia: 'Seg',quantidade: 5},
-    {dia: 'Ter',quantidade: 1},
-    {dia: 'Qua',quantidade: 5},
-    {dia: 'Qui',quantidade: 7},
-    {dia: 'Sex',quantidade: 6},
-    {dia: 'Sáb',quantidade: 4},
-]
+// const agendamento = [
+//     {dia: 'Seg',quantidade: 5},
+//     {dia: 'Ter',quantidade: 1},
+//     {dia: 'Qua',quantidade: 5},
+//     {dia: 'Qui',quantidade: 7},
+//     {dia: 'Sex',quantidade: 6},
+//     {dia: 'Sáb',quantidade: 4},
+// ]
 
-const maiorQuantidade = Math.max(...agendamento.map(item => item.quantidade))
+const maiorQuantidade = computed(() => {
+    const quantidades = props.agendamentos.map(item => Number(item.quantidade) || 0)
+
+    const maiorQuantidade = Math.max(...agendamento.map(item => item.quantidade))
+    return Math.max(1,...quantidades)
+})
+
 </script>
 
 <template>
@@ -66,7 +86,7 @@ const maiorQuantidade = Math.max(...agendamento.map(item => item.quantidade))
         <h3 class="text-[18px] font-bold">Agendamentos da semana</h3>
         <p class="text-[14px]" :class="corPeloPercentual">{{textoPercentual}}</p>
         <div class="h-[220px] flex flex-row gap-[8px]">
-            <div v-for="itemAgendamento in agendamento" :key="itemAgendamento.dia"
+            <div v-for="itemAgendamento in agendamentos" :key="itemAgendamento.dia"
             class=" flex-1 h-full flex flex-col items-center justify-end">
                 <div class="w-full max-w-[90px] bg-materna rounded-tl-[2px] rounded-tr-[2px]" 
                 :style="{
@@ -80,7 +100,7 @@ const maiorQuantidade = Math.max(...agendamento.map(item => item.quantidade))
 
         <div class="flex flex-row gap-[8px] mt-3">
             <div
-                v-for="itemAgendamento in agendamento"
+                v-for="itemAgendamento in agendamentos"
                 :key="itemAgendamento.dia"
                 class="flex-1 text-center"
             >

@@ -1,8 +1,34 @@
 <script setup>
-import AgendaHoje from '@/components/dashboard/AgendaHoje.vue';
-import AgendamentoSemanal from '@/components/dashboard/AgendamentoSemanal.vue';
-import CardIndicador from '@/components/dashboard/CardIndicador.vue';
-import DoadorasJornada from '@/components/dashboard/DoadorasJornada.vue';
+// import AgendaHoje from '@/components/dashboard/AgendaHoje.vue';
+// import AgendamentoSemanal from '@/components/dashboard/AgendamentoSemanal.vue';
+// import CardIndicador from '@/components/dashboard/CardIndicador.vue';
+// import DoadorasJornada from '@/components/dashboard/DoadorasJornada.vue';
+
+import { computed, onMounted, ref } from 'vue'
+import AgendaHoje from '@/components/dashboard/AgendaHoje.vue'
+import AgendamentoSemanal from '@/components/dashboard/AgendamentoSemanal.vue'
+import CardIndicador from '@/components/dashboard/CardIndicador.vue'
+import DoadorasJornada from '@/components/dashboard/DoadorasJornada.vue'
+import { carregarDashboard } from '@/services/dashboardService'
+
+    defineOptions({ name: 'DashboardView' })
+
+    const carregando = ref(true)
+    const erro = ref('')
+    const dados = ref({
+        instituicao: null,
+        cards: {
+            agendamentosHoje: 0,
+            confirmados: 0,
+            pendentes: 0,
+            cancelados: 0
+        },
+        semana: [],
+        totalSemanaAtual: 0,
+        totalSemanaAnterior: 0,
+        agendaHoje: [],
+        doadoras: []
+    })
 
     const hoje = new Date()
     const horaAtual = new Date().getHours()
@@ -33,30 +59,63 @@ import DoadorasJornada from '@/components/dashboard/DoadorasJornada.vue';
     })
 
     const ano = hoje.getUTCFullYear()
+
+    const nomeInstituicao = computed(() => dados.value.instituicao?.nome ?? 'Banco de Leite')
+
+    async function carregar() {
+        carregando.value = true
+        erro.value = ''
+
+        try {
+            dados.value = await carregarDashboard(hoje)
+
+            if (dados.value.erroAgenda) {
+                erro.value = dados.value.erroAgenda.status === 401
+                    ? 'Sua sessão expirou. Faça login novamente para carregar o dashboard.'
+                    : 'Não foi possível carregar os agendamentos. Tente novamente.'
+            }
+        } catch (error) {
+            console.error('Erro ao carregar o dashboard:', error)
+            erro.value = 'Não foi possível carregar o dashboard.'
+        } finally {
+            carregando.value = false
+        }
+    }
+
+    onMounted(carregar)
 </script>
 
 <template>
 <main class="w-full bg-[#F8FAFC] p-[30px] ">
     <nav class="mb-[30px]">
-        <!--Pegar data mes e ano local em nome e o dia da semana-->
         <p class="text-texto-claro text-[14px]">{{diaSemanaFormatado}},{{ dia }} de {{ mes }} de {{ ano }}</p>
-        <!--Pega se é dia tarde ou noite e o nome do banco de leite-->
-        <h2>{{saudacao}} Banco de Leite</h2>
+        <h2>{{saudacao}} {{ nomeInstituicao }}</h2>
     </nav>
     
-    <CardIndicador/>
+    <CardIndicador
+    :agendamentos-hoje="dados.cards.agendamentosHoje"
+    :confirmados="dados.cards.confirmados"
+    :pendentes="dados.cards.pendentes"
+    :cancelados="dados.cards.cancelados"/>
+
     <div class="flex justify-between flex-row items-stretch gap-6 w-full mt-[30px]">
         <div class="flex-1 min-w-0">
-        <AgendamentoSemanal/>
+        <AgendamentoSemanal
+        :agendamentos="dados.semana"
+        :total-semana-atual="dados.totalSemanaAtual"
+        :total-semana-anterior="dados.totalSemanaAnterior"/>
+
         </div>
 
         <div class="w-[30%] max-w-[350px] min-w-[230px] min-h-0 flex">
-            <DoadorasJornada/>
+            <DoadorasJornada
+            :doadoras="dados.doadoras"
+            :total="dados.doadoras.length"/>
         </div>
 
     </div>
     <div class="mt-[30px]">
-        <AgendaHoje/>
+        <AgendaHoje :agendamentos="dados.agendaHoje"/>
     </div>
 </main>
 </template>
