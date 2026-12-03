@@ -86,12 +86,12 @@ import { carregarDashboard } from '@/services/dashboardService'
 </script>
 
 <template>
-<main class="w-full bg-[#F8FAFC] p-[30px] ">
+<main class="min-h-full  w-full bg-[#F8FAFC] p-[30px] ">
     <nav class="mb-[30px]">
         <p class="text-texto-claro text-[14px]">{{diaSemanaFormatado}},{{ dia }} de {{ mes }} de {{ ano }}</p>
         <h2>{{saudacao}} {{ nomeInstituicao }}</h2>
     </nav>
-    
+
     <CardIndicador
     :agendamentos-hoje="dados.cards.agendamentosHoje"
     :confirmados="dados.cards.confirmados"

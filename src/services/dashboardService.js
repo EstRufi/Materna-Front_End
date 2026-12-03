@@ -1,4 +1,5 @@
 import { requisicaoApi } from './api'
+import { listarDoadorasInstituicao } from './instituicaoService'
 
 const STATUS_AGENDAMENTO = {
     Aceito: 'Confirmado',
@@ -88,15 +89,27 @@ async function buscarInstituicao() {
 
 async function buscarDoadoras() {
     try {
-        // A rota usa a instituição do token, independente do :id informado.
-        const resposta = await requisicaoApi('instituicao/me/doadoras')
-        const doadoras = resposta?.response?.doadoras
-
-        return Array.isArray(doadoras) ? doadoras : []
+        return await listarDoadorasInstituicao()
     } catch (erro) {
         if (erro.status === 404) return []
         throw erro
     }
+}
+
+function obterEtapasUnicas(etapas = []) {
+    const unicas = new Map()
+
+    for (const etapa of etapas) {
+        const identificador = etapa?.id_etapa
+            ? `id-${etapa.id_etapa}`
+            : `${String(etapa?.titulo ?? '').toLowerCase()}-${etapa?.ordem ?? ''}`
+
+        if (!unicas.has(identificador)) {
+            unicas.set(identificador, etapa)
+        }
+    }
+
+    return [...unicas.values()]
 }
 
 function montarAgendamentos(agenda) {
@@ -157,28 +170,55 @@ function montarSemana(agendamentos, referencia) {
 function montarDoadoras(doadoras) {
     if (!Array.isArray(doadoras)) return []
 
-    const porDoadora = new Map()
+    const resultado = new Map()
 
     for (const doadora of doadoras) {
         const jornada = doadora?.jornada
-        const totalEtapas = Number(jornada?.total_etapas) || 0
-        const etapasFeitas = Number(jornada?.total_etapas_feitas) || 0
 
-        if (!doadora?.id || !Number.isFinite(totalEtapas) || totalEtapas <= 0) continue
+        if (!doadora?.id || !jornada) continue
 
-        const progresso = Math.min(100, Math.max(0, Math.round((etapasFeitas / totalEtapas) * 100)))
-        const atual = porDoadora.get(doadora.id)
+        const feitas = Array.isArray(jornada.etapas_feitas)
+            ? jornada.etapas_feitas
+            : []
+        const faltantes = Array.isArray(jornada.etapas_faltantes)
+            ? jornada.etapas_faltantes
+            : []
 
-        if (!atual || progresso > atual.progresso) {
-            porDoadora.set(doadora.id, {
-                id: doadora.id,
-                nome: doadora.nome ?? 'Doadora',
-                progresso
-            })
-        }
+        const etapasFeitasUnicas = obterEtapasUnicas(feitas)
+        const todasEtapas = obterEtapasUnicas([
+            ...feitas,
+            ...faltantes
+        ])
+
+        const totalInformado = Number(jornada.total_etapas) || 0
+        const totalEtapas = Math.max(totalInformado, todasEtapas.length)
+
+        if (totalEtapas <= 0) continue
+
+        const concluidas = etapasFeitasUnicas.filter(etapa => etapa?.data_conclusao)
+        const faltantesSemConclusao = faltantes.length > 0
+
+        // Não manter doadoras com jornada encerrada/finalizada no acompanhamento ativo.
+        if (!faltantesSemConclusao && concluidas.length >= totalEtapas) continue
+
+        const progresso = Math.min(
+            100,
+            Math.max(
+                0,
+                Math.round((etapasFeitasUnicas.length / totalEtapas) * 100)
+            )
+        )
+
+        resultado.set(doadora.id, {
+            id: doadora.id,
+            nome: doadora.nome ?? 'Doadora',
+            progresso
+        })
     }
 
-    return [...porDoadora.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
+    return [...resultado.values()].sort((a, b) =>
+        a.nome.localeCompare(b.nome, 'pt-BR')
+    )
 }
 
 export async function carregarDashboard(referencia = new Date()) {

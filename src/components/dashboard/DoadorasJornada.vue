@@ -26,7 +26,7 @@ import { computed } from 'vue';
         },
         total:{
             type:Number,
-            default:0 
+            default:0
         }
     })
 
@@ -47,11 +47,11 @@ import { computed } from 'vue';
 <template>
     <div class="w-full flex flex-col justify-around min-h-[352px] box-border rounded-[16px] bg-white p-[24px] border border-gray-200">
        <h3 class="text-[18px] font-bold mb-[5px]">Doadoras em jornada</h3>
-       <div class="flex items-center gap-[8px]">
-            <p class="text-[30px] font-bold">{{ total}}</p> 
+       <div v-if="total < 1" class="flex items-center gap-[8px]">
+            <p class="text-[30px] font-bold">{{ total}}</p>
             <span class="text-[12px] text-texto-claro">Doadoras em acompanhamento</span>
         </div>
-        
+
         <p v-if="total === 0" class="text-[14px] text-texto-claro">
             Nenhuma doadora em jornada no momento.
         </p>
