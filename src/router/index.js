@@ -25,7 +25,7 @@ const router = createRouter({
       children: [
       {
       path: '',
-      redirect: '/cadastro/instituicao',
+      redirect: '/login',
     },
     {
       path: 'dashboard',

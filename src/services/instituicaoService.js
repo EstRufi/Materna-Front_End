@@ -28,8 +28,13 @@ export async function buscarMinhaInstituicao() {
 export async function atualizarInstituicao(id, dados) {
     const resposta = await requisicaoApi(`instituicao/${id}`, {
         method: 'PUT',
+        headers: {
+            'Content-Type': 'application/json',
+        },
         body: JSON.stringify(dados),
     }, true)
+
+    console.log('Resposta ao atualizar instituição:', resposta)
 
     return resposta
 }

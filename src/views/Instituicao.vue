@@ -1,9 +1,11 @@
 <script setup>
-
+import { urlDaImagem } from '@/composable/urlDaImagem'
 import { atualizarFuncionario, buscarFuncionariosInstituicao, cadastrarFuncionario } from '@/services/funcionarioService'
-import { buscarMinhaInstituicao } from '@/services/instituicaoService'
+import { buscarMinhaInstituicao, atualizarInstituicao } from '@/services/instituicaoService'
 import { onMounted, ref } from 'vue'
 
+const carregandoCEP = ref(false)
+const erroCEP = ref('')
 const modalInstituicao = ref(false)
 const modalResponsavel = ref(false)
 const modalUsuario = ref(false)
@@ -13,6 +15,14 @@ const senhaResponsavel = ref('')
 const confirmarSenhaResponsavel = ref('')
 const mostrarSenhaResponsavel = ref(false)
 const mostrarConfirmarSenhaResponsavel = ref(false)
+
+const {
+    campoArquivo,
+    arquivoImagem,
+    previewImagem,
+    receberImagem,
+    enviarImagem
+} = urlDaImagem()
 
 const instituicao = ref({
     id: null,
@@ -91,7 +101,7 @@ async function carregarInstituicao() {
     instituicaoRascunho.value = { ...instituicao.value }
 
     endereco.value = {
-        cep: dados.cep ?? '',
+        cep: formatarCEP(dados.cep),
         logradouro: dados.logradouro ?? '',
         numero: dados.numero ?? '',
         complemento: dados.complemento ?? '',
@@ -165,54 +175,143 @@ onMounted(() => {
     carregarFuncionarios()
 })
 
+function formatarCEP(valor) {
+    return String(valor ?? '')
+        .replace(/\D/g, '')
+        .slice(0, 8)
+        .replace(/^(\d{5})(\d)/, '$1-$2')
+}
+
+async function buscarEnderecoPorCEP() {
+    const cep = enderecoRascunho.value.cep.replace(/\D/g, '')
+
+    erroCEP.value = ''
+
+    if (cep.length !== 8) return
+
+    carregandoCEP.value = true
+
+    try {
+        const resposta = await fetch(
+            `https://viacep.com.br/ws/${cep}/json/`
+        )
+
+        if (!resposta.ok) {
+            throw new Error('Não foi possível consultar o CEP.')
+        }
+
+        const dados = await resposta.json()
+
+        console.log('Resposta do ViaCEP:', dados)
+
+        if (dados.erro) {
+            throw new Error('CEP não encontrado.')
+        }
+
+        enderecoRascunho.value.logradouro = dados.logradouro ?? ''
+        enderecoRascunho.value.bairro = dados.bairro ?? ''
+        enderecoRascunho.value.cidade = dados.localidade ?? ''
+        enderecoRascunho.value.uf = dados.uf ?? ''
+
+    } catch (erro) {
+        console.error('Erro ao consultar CEP:', erro)
+        erroCEP.value = erro.message || 'Não foi possível localizar esse CEP.'
+    } finally {
+        carregandoCEP.value = false
+    }
+}
+
+function atualizarCEP(event) {
+    enderecoRascunho.value.cep = formatarCEP(event.target.value)
+    buscarEnderecoPorCEP()
+}
+
+function formatarCNPJ(valor) {
+    return String(valor ?? '')
+        .replace(/\D/g, '')
+        .slice(0, 14)
+        .replace(/^(\d{2})(\d)/, '$1.$2')
+        .replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3')
+        .replace(/\.(\d{3})(\d)/, '.$1/$2')
+        .replace(/(\d{4})(\d)/, '$1-$2')
+}
+
 async function salvar() {
-    if (!senhaResponsavel.value) {
-        alert('Informe a nova senha do responsável.')
+    if (!instituicao.value.id) {
+        alert('Não foi possível identificar a instituição.')
         return
     }
 
-    if (senhaResponsavel.value !== confirmarSenhaResponsavel.value) {
-        alert('As senhas não coincidem.')
+    let foto = fotoInstituicaoRascunho.value
+
+if (arquivoImagem.value) {
+    try {
+        foto = await enviarImagem()
+
+        if (!foto) {
+            alert('Não foi possível enviar a foto.')
+            return
+        }
+    } catch (erro) {
+        console.error('Erro ao enviar imagem:', erro)
+        alert('Não foi possível enviar a foto.')
         return
     }
+}
 
-    if (!responsavelRascunho.value.id || !instituicao.value.id) {
-        alert('Não foi possível identificar o responsável ou a instituição.')
-        return
+    const dadosInstituicao = {
+        nome: instituicaoRascunho.value.nome,
+        cnpj: instituicaoRascunho.value.cnpj,
+        telefone: instituicaoRascunho.value.telefone.replace(/\D/g, ''),
+        email: instituicaoRascunho.value.email,
+        foto: foto,
+        id_coleta: idColeta.value,
+
+        cep: enderecoRascunho.value.cep,
+        logradouro: enderecoRascunho.value.logradouro,
+        numero: enderecoRascunho.value.numero,
+        complemento: enderecoRascunho.value.complemento,
+        bairro: enderecoRascunho.value.bairro,
+        cidade: enderecoRascunho.value.cidade,
+        sigla_estado: enderecoRascunho.value.uf,
     }
-
-    const dadosResponsavel = {
-        nome: responsavelRascunho.value.nome,
-        cpf: responsavelRascunho.value.cpf,
-        data_nascimento: formatarDataParaApi(
-            responsavelRascunho.value.nascimento
-        ),
-        email: responsavelRascunho.value.email,
-        adm: true,
-        senha: senhaResponsavel.value,
-        telefone: responsavelRascunho.value.telefone.replace(/\D/g, ''),
-        id_instituicao: instituicao.value.id,
-    }
-
-    const resposta = await atualizarFuncionario(
-        responsavelRascunho.value.id,
-        dadosResponsavel
+console.log('DADOS DA INSTITUIÇÃO:', instituicao.value)
+console.log('ID DA COLETA:', idColeta.value)
+console.log('ENDEREÇO ENVIADO:', {
+    cep: enderecoRascunho.value.cep,
+    logradouro: enderecoRascunho.value.logradouro,
+    numero: enderecoRascunho.value.numero,
+    bairro: enderecoRascunho.value.bairro,
+    cidade: enderecoRascunho.value.cidade,
+    uf: enderecoRascunho.value.uf
+})
+console.log('PAYLOAD COMPLETO:', dadosInstituicao)
+    const resposta = await atualizarInstituicao(
+        instituicao.value.id,
+        dadosInstituicao
     )
 
     if (!resposta || !resposta.status) {
-        alert('Não foi possível atualizar os dados do responsável.')
+        console.error('Erro ao atualizar instituição:', resposta)
+        alert('Não foi possível atualizar os dados da instituição.')
         return
     }
 
+    fotoInstituicaoRascunho.value = foto
+    arquivoImagem.value = null
+
+    if (campoArquivo.value) {
+        campoArquivo.value.value = ''
+    }
+
     instituicao.value = { ...instituicaoRascunho.value }
-    responsavel.value = { ...responsavelRascunho.value }
     endereco.value = { ...enderecoRascunho.value }
-    usuarios.value = usuariosRascunho.value.map(usuario => ({ ...usuario }))
 
-    senhaResponsavel.value = ''
-    confirmarSenhaResponsavel.value = ''
+    alert('Dados da instituição atualizados com sucesso!')
 
-    alert('Dados do responsável atualizados com sucesso!')
+    if (resposta && resposta.status) {
+        window.location.reload()
+    }
 }
 
 function abrirEditarInstituicao() {
@@ -264,27 +363,22 @@ function selecionarFoto(event) {
     if (!arquivo) return
 
     if (!['image/png', 'image/jpeg'].includes(arquivo.type)) {
+        alert('Selecione uma imagem PNG ou JPG.')
         event.target.value = ''
         return
     }
 
-    const leitor = new FileReader()
-
-    leitor.onload = () => {
-        fotoInstituicaoRascunho.value = String(leitor.result)
-    }
-
-    leitor.readAsDataURL(arquivo)
+    receberImagem(arquivo)
 }
 
 function removerFoto() {
     fotoInstituicaoRascunho.value = ''
+    arquivoImagem.value = null
 
-    if (seletorFoto.value) {
-        seletorFoto.value.value = ''
+    if (campoArquivo.value) {
+        campoArquivo.value.value = ''
     }
 }
-
 function removerUsuario(indice) {
     usuariosRascunho.value.splice(indice, 1)
 }
@@ -452,14 +546,14 @@ function formatarCPF(valor) {
 
                 <div class="flex items-center gap-[10px] rounded-[8px] border border-[#E8EBEF] p-[10px]">
                     <div class="flex h-[48px] w-[48px] shrink-0 items-center justify-center rounded-[8px] bg-[#F1F4F5]">
-                        <img v-if="fotoInstituicaoRascunho" :src="fotoInstituicaoRascunho" alt="Logotipo da instituição" class="h-full w-full rounded-[8px] object-cover" />
+                        <img v-if="previewImagem || fotoInstituicaoRascunho" :src="previewImagem || fotoInstituicaoRascunho" alt="Logotipo da instituição" class="h-full w-full rounded-[8px] object-cover" />
                         <span v-else class="h-[18px] w-[18px] rotate-45 rounded-[3px] bg-materna"></span>
                     </div>
                     <div class="min-w-0">
                         <p class="text-[11px] font-semibold text-[#475569]">Logotipo ou foto da instituição</p>
                         <p class="mt-[2px] text-[9px] text-[#94A3B8]">PNG, JPG ou PDF. Comprimento recomendado: 500x500px.</p>
-                        <input ref="seletorFoto" type="file" accept="image/png,image/jpeg" class="hidden" @change="selecionarFoto" />
-                        <button type="button" @click="seletorFoto?.click()" class="mt-[5px] flex h-[20px] items-center gap-[5px] rounded-[5px] border border-[#F0D1D5] px-[7px] text-[9px] text-materna">
+                        <input ref="campoArquivo" type="file" accept="image/png,image/jpeg" class="hidden" @change="selecionarFoto" />
+                        <button type="button" @click="campoArquivo?.click()" class="mt-[5px] flex h-[20px] items-center gap-[5px] rounded-[5px] border border-[#F0D1D5] px-[7px] text-[9px] text-materna">
                             <span>⌁</span> Alterar foto
                         </button>
                     </div>
@@ -540,7 +634,20 @@ function formatarCPF(valor) {
                 </header>
                 <div class="grid grid-cols-1 gap-x-[16px] gap-y-[12px] md:grid-cols-2">
                     <label class="text-[10px] text-[#94A3B8]">CEP
-                        <input v-model="enderecoRascunho.cep" class="mt-[4px] h-[36px] w-full rounded-[7px] border border-[#EEF0F3] px-[10px] text-[11px] text-[#475569] outline-none" />
+                        <input 
+                            :value="enderecoRascunho.cep"
+                            @input="atualizarCEP"
+                            maxlength="9"
+                            placeholder="00000-000"
+                        class="mt-[4px] h-[36px] w-full rounded-[7px] border border-[#EEF0F3] px-[10px] text-[11px] text-[#475569] outline-none" />
+                    
+                        <span v-if="carregandoCEP" class="mt-1 block text-[9px] text-[#94A3B8]">
+                            Consultando CEP...
+                        </span>
+
+                        <span v-if="erroCEP" class="mt-1 block text-[9px] text-red-500">
+                            {{ erroCEP }}
+                        </span>
                     </label>
                     <label class="text-[10px] text-[#94A3B8]">Logradouro
                         <input v-model="enderecoRascunho.logradouro" class="mt-[4px] h-[36px] w-full rounded-[7px] border border-[#EEF0F3] px-[10px] text-[11px] text-[#475569] outline-none" />
@@ -626,7 +733,11 @@ function formatarCPF(valor) {
                         <input v-model="instituicaoRascunho.nome" class="mt-[4px] h-[40px] w-full rounded-[7px] border border-borda px-[10px] text-[12px] text-[#475569] outline-none focus:border-materna" />
                     </label>
                     <label class="text-[10px] text-[#94A3B8]">CNPJ
-                        <input v-model="instituicaoRascunho.cnpj" class="mt-[4px] h-[40px] w-full rounded-[7px] border border-borda px-[10px] text-[12px] text-[#475569] outline-none focus:border-materna" />
+                        <input 
+                        :value="instituicaoRascunho.cnpj"
+                        @input="instituicaoRascunho.cnpj = formatarCNPJ($event.target.value)"
+                        maxlength="18"
+                        class="mt-[4px] h-[40px] w-full rounded-[7px] border border-borda px-[10px] text-[12px] text-[#475569] outline-none focus:border-materna" />
                     </label>
                     <label class="text-[10px] text-[#94A3B8]">Telefone
                         <input v-model="instituicaoRascunho.telefone" class="mt-[4px] h-[40px] w-full rounded-[7px] border border-borda px-[10px] text-[12px] text-[#475569] outline-none focus:border-materna" />
