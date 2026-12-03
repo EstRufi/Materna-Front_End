@@ -192,15 +192,18 @@ function statusEtapa(etapa) {
 
 function statusDocumento(documento) {
     const status = String(documento.status ?? '').toLocaleLowerCase('pt-BR')
-    const idStatusDocumento = Number(documento.id_status_documento)
-    if (idStatusDocumento === 3 || documento.motivo_recusa || status.includes('recus')) return 'Recusado'
+    const idStatusDocumento = Number(
+        documento.id_status_documento ?? documento.idStatusDocumento
+    )
+    if (idStatusDocumento === 3 || status.includes('recus')) return 'Recusado'
     if (
         idStatusDocumento === 2 ||
         documento.is_aprovado === true ||
         status.includes('aprov') ||
         status.includes('aceit')
     ) return 'Aceito'
-    return 'Pendente'
+    if (idStatusDocumento === 1 || status.includes('pend')) return 'Pendente'
+    return 'Status indisponível'
 }
 
 function linkDocumento(documento) {
@@ -669,7 +672,9 @@ function ehEtapaDeCiclo(etapa) {
                                                     ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
                                                     : statusDocumento(documento) === 'Recusado'
                                                         ? 'border-rose-200 bg-rose-50 text-rose-800'
-                                                        : 'border-amber-200 bg-amber-50 text-amber-800'"
+                                                        : statusDocumento(documento) === 'Pendente'
+                                                            ? 'border-amber-200 bg-amber-50 text-amber-800'
+                                                            : 'border-slate-200 bg-slate-50 text-slate-600'"
                                             >
                                                 {{ statusDocumento(documento) }}
                                                 <template v-if="documento.motivo_recusa"> — {{ documento.motivo_recusa }}</template>
