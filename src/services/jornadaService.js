@@ -1,13 +1,22 @@
 import { requisicaoApi } from "./api";
 
 export async function listarJornada() {
-    const resposta = await requisicaoApi('jornada/instituicao/me', {}, true)
+    const resposta = await requisicaoApi('instituicao/me', {}, true)
 
     if (!resposta || !resposta.status) {
         return []
     }
 
-    return resposta.response?.jornada ?? []
+    const instituicao = resposta.response?.instituicao
+    const instituicoes = Array.isArray(instituicao)
+        ? instituicao
+        : instituicao
+            ? [instituicao]
+            : []
+
+    return instituicoes.flatMap(item =>
+        Array.isArray(item.jornadas) ? item.jornadas : []
+    )
 }
 
 export async function cadastrarJornada(dados) {

@@ -11,6 +11,7 @@ import {
   aceitarDocumento as aceitarDocumentoApi,
   recusarDocumento as recusarDocumentoApi
 } from '@/services/doadoraService'
+import { atualizarAgendamento as atualizarAgendamentoApi } from '@/services/agendamentoService'
 
 const route = useRoute()
 const MAX_CICLOS = 2147483647
@@ -270,7 +271,47 @@ async function atualizarStatusDocumento(documento, status) {
         documento.is_aprovado = true
         documento.motivo_recusa = null
         sucessoAcao.value = 'Documento aceito. A jornada será atualizada pelo aplicativo mobile.'
-        await atualizarPerfilDoadora()
+    })
+}
+
+function statusAgendamento(agendamento) {
+    const status = String(
+        agendamento.status ?? agendamento.status_agendamento ?? ''
+    ).toLocaleLowerCase('pt-BR')
+    const idStatus = Number(agendamento.id_status_agendamento)
+
+    if (idStatus === 3 || status.includes('recus')) return 'Recusado'
+    if (idStatus === 4 || status.includes('cancel')) return 'Cancelado'
+    if (
+        idStatus === 2 ||
+        status.includes('aceit') ||
+        status.includes('confirm')
+    ) return 'Aceito'
+    if (idStatus === 1 || status.includes('pend')) return 'Pendente'
+
+    return agendamento.status ?? agendamento.status_agendamento ?? 'Status não informado'
+}
+
+async function aceitarAgendamento(agendamento) {
+    const idAgendamento = agendamento.id_agendamento ?? agendamento.id
+
+    if (!idAgendamento) {
+        erroAcao.value = 'Não foi possível identificar o agendamento.'
+        return
+    }
+
+    await executarAcao(`agendamento-${idAgendamento}`, async () => {
+        const resposta = await atualizarAgendamentoApi(idAgendamento, 2)
+
+        if (!resposta || resposta.status === false) {
+            throw new Error(
+                resposta?.message || 'Não foi possível aceitar o agendamento.'
+            )
+        }
+
+        agendamento.status = 'Aceito'
+        agendamento.id_status_agendamento = 2
+        sucessoAcao.value = 'Agendamento aceito com sucesso.'
     })
 }
 
@@ -318,8 +359,6 @@ async function confirmarRecusaDocumento() {
         mostrarDialogRecusa.value = false
         documentoSelecionado.value = null
         motivoRecusa.value = ''
-
-        await atualizarPerfilDoadora()
     })
 }
 
@@ -721,25 +760,33 @@ function ehEtapaDeCiclo(etapa) {
 
                             <div
                                 v-for="agendamento in etapa.agendamentos"
-                                :key="agendamento.id"
+                                :key="agendamento.id_agendamento ?? agendamento.id"
                                 class="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2"
                             >
                                 <span class="text-[10px] text-slate-600">
                                     {{ dataAgendamento(agendamento) }}
                                 </span>
-                                <div v-if="agendamento.status?.toLocaleLowerCase('pt-BR') === 'pendente'" class="flex flex-wrap items-center gap-1.5">
+                                <div v-if="statusAgendamento(agendamento) === 'Pendente'" class="flex flex-wrap items-center gap-1.5">
                                     <span class="rounded-full bg-amber-50 px-2 py-1 text-[9px] text-amber-700">
                                         Pendente
                                     </span>
+                                    <button
+                                        type="button"
+                                        :disabled="Boolean(acaoEmAndamento)"
+                                        class="inline-flex h-[30px] items-center justify-center rounded-[7px] bg-materna px-3 text-[10px] font-semibold text-white transition-colors hover:bg-rose-600 disabled:cursor-wait disabled:opacity-50"
+                                        @click="aceitarAgendamento(agendamento)"
+                                    >
+                                        Aceitar
+                                    </button>
                                 </div>
                                 <span
                                     v-else
                                     class="rounded-full px-2 py-1 text-[9px]"
-                                    :class="agendamento.status?.toLocaleLowerCase('pt-BR') === 'aceito'
+                                    :class="statusAgendamento(agendamento) === 'Aceito'
                                         ? 'bg-emerald-50 text-emerald-700'
                                         : 'bg-rose-50 text-rose-700'"
                                 >
-                                    {{ agendamento.status }}
+                                    {{ statusAgendamento(agendamento) }}
                                 </span>
                             </div>
                             <div

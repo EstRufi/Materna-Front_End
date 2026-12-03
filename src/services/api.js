@@ -31,7 +31,7 @@ export async function requisicaoApi(endPoint, options = {}, autenticado = false)
         }
 
         if (response.status === 204) {
-            return null
+            return { status: true }
         }
 
         const resposta = await response.text()
