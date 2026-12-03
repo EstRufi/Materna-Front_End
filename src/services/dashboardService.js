@@ -1,5 +1,4 @@
 import { requisicaoApi } from './api'
-import { listarDoadorasInstituicao } from './instituicaoService'
 
 const STATUS_AGENDAMENTO = {
     Aceito: 'Confirmado',
@@ -65,33 +64,36 @@ function somarDias(data, quantidade) {
 
 async function buscarAgenda() {
     try {
-        const resposta = await requisicaoApi('horario/agenda')
+        const resposta = await requisicaoApi('horario/agenda', {}, true)
+        if (!resposta?.status) throw new Error(resposta?.message || 'Não foi possível carregar a agenda.')
         const horarios = resposta?.response?.horario
 
         return Array.isArray(horarios) ? horarios : []
     } catch (erro) {
-        if (erro.status === 404) return []
         throw erro
     }
 }
 
 async function buscarInstituicao() {
     try {
-        const resposta = await requisicaoApi('instituicao/me')
+        const resposta = await requisicaoApi('instituicao/me', {}, true)
+        if (!resposta?.status) throw new Error(resposta?.message || 'Não foi possível carregar os dados da instituição.')
         const instituicao = resposta?.response?.instituicao
 
         return Array.isArray(instituicao) ? instituicao[0] : instituicao
     } catch (erro) {
-        if (erro.status === 404) return null
         throw erro
     }
 }
 
-async function buscarDoadoras() {
+async function buscarDoadoras(instituicao) {
+    if (!instituicao?.id) throw new Error('A instituição vinculada à sessão não foi encontrada.')
+
     try {
-        return await listarDoadorasInstituicao()
+        const resposta = await requisicaoApi(`instituicao/${instituicao.id}/doadoras`, {}, true)
+        if (!resposta?.status) throw new Error(resposta?.message || 'Não foi possível carregar as doadoras.')
+        return resposta.response?.doadoras ?? []
     } catch (erro) {
-        if (erro.status === 404) return []
         throw erro
     }
 }
@@ -222,11 +224,12 @@ function montarDoadoras(doadoras) {
 }
 
 export async function carregarDashboard(referencia = new Date()) {
-    const [agendaResultado, instituicaoResultado, doadorasResultado] = await Promise.allSettled([
-        buscarAgenda(),
-        buscarInstituicao(),
-        buscarDoadoras()
+    const [agendaResultado, instituicaoResultado] = await Promise.allSettled([
+        buscarAgenda(), buscarInstituicao()
     ])
+    const doadorasResultado = instituicaoResultado.status === 'fulfilled'
+        ? await Promise.allSettled([buscarDoadoras(instituicaoResultado.value)]).then(([resultado]) => resultado)
+        : { status: 'rejected', reason: instituicaoResultado.reason }
 
     const agenda = agendaResultado.status === 'fulfilled' ? agendaResultado.value : []
     const instituicao = instituicaoResultado.status === 'fulfilled' ? instituicaoResultado.value : null
@@ -245,6 +248,8 @@ export async function carregarDashboard(referencia = new Date()) {
             .filter(item => item.data === hoje)
             .sort((a, b) => a.horario.localeCompare(b.horario)),
         doadoras: montarDoadoras(doadoras),
-        erroAgenda: agendaResultado.status === 'rejected' ? agendaResultado.reason : null
+        erros: [agendaResultado, instituicaoResultado, doadorasResultado]
+            .filter(resultado => resultado.status === 'rejected')
+            .map(resultado => resultado.reason)
     }
 }

@@ -127,10 +127,13 @@ export async function definirQuantidadeCiclos(id, quantidade) {
     }, true)
 }
 
-export async function concluirCiclo(id) {
+export async function concluirCiclo(id, cicloEsperado) {
     return await requisicaoApi(`vinculo-etapa-doadora/${id}/concluir`, {
         method: 'PATCH',
-    }, true)
+        body: JSON.stringify({
+            ciclo_esperado: Number(cicloEsperado),
+        }),
+    }, true, true)
 }
 
 export async function cancelarJornada(id, idDoadora) {

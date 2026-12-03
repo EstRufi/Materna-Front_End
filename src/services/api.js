@@ -1,4 +1,4 @@
-export async function requisicaoApi(endPoint, options = {}, autenticado = false) {
+export async function requisicaoApi(endPoint, options = {}, autenticado = false, incluirErroHttp = false) {
     try {
         const headers = {
             'Content-Type': 'application/json',
@@ -27,6 +27,13 @@ export async function requisicaoApi(endPoint, options = {}, autenticado = false)
         if (!response.ok) {
             const erro = await response.text()
             console.error('Erro na API:', erro)
+            if (incluirErroHttp && erro) {
+                try {
+                    return JSON.parse(erro)
+                } catch {
+                    return { status: false, message: erro }
+                }
+            }
             return null
         }
 

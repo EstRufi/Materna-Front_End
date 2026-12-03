@@ -228,6 +228,27 @@ function nomeArquivo(documento) {
     }
 }
 
+async function baixarDocumento(documento) {
+    const link = linkDocumento(documento)
+    if (!link) throw new Error('O link para baixar este documento não está disponível.')
+
+    const resposta = await fetch(link)
+    if (!resposta.ok) throw new Error(`Falha ao baixar o documento (HTTP ${resposta.status}).`)
+
+    const arquivo = await resposta.blob()
+    if (!arquivo.size) throw new Error('O arquivo recebido está vazio.')
+
+    const urlTemporaria = URL.createObjectURL(arquivo)
+    const ancora = document.createElement('a')
+    ancora.href = urlTemporaria
+    ancora.download = nomeArquivo(documento)
+    ancora.style.display = 'none'
+    document.body.appendChild(ancora)
+    ancora.click()
+    ancora.remove()
+    window.setTimeout(() => URL.revokeObjectURL(urlTemporaria), 1000)
+}
+
 async function executarAcao(chave, acao) {
     acaoEmAndamento.value = chave
     erroAcao.value = ''
@@ -368,13 +389,18 @@ async function definirQuantidadeCiclos(etapa) {
     })
 }
 
-function registrarConclusaoCiclo(etapa) {
-    const ciclosRestantes = Number(etapa.ciclo)
-    if (!Number.isInteger(ciclosRestantes) || ciclosRestantes < 1) return
+function atualizarEtapaAposConclusaoCiclo(etapa, resultado) {
+    etapa.ciclo = Number(resultado.ciclo)
+    etapa.encerrado = Boolean(resultado.encerrado)
+    etapa.data_conclusao = etapa.encerrado
+        ? new Date().toISOString().slice(0, 10)
+        : null
+}
 
-    etapa.ciclo = ciclosRestantes - 1
-    etapa.encerrado = etapa.ciclo === 0
-    etapa.data_conclusao = etapa.encerrado ? new Date().toISOString().slice(0, 10) : null
+function erroConclusaoCiclo(resposta) {
+    return [resposta?.message, resposta?.field]
+        .filter((mensagem, indice, mensagens) => mensagem && mensagens.indexOf(mensagem) === indice)
+        .join(' ')
 }
 
 async function concluirCicloAtual(etapa) {
@@ -388,22 +414,23 @@ async function concluirCicloAtual(etapa) {
     await executarAcao(
         `concluir-ciclo-${etapa.id_jornada_doacao}`,
         async () => {
-            const resposta = await concluirCicloApi(etapa.id_jornada_doacao)
+            const resposta = await concluirCicloApi(
+                etapa.id_jornada_doacao,
+                Number(etapa.ciclo)
+            )
 
             if (!resposta || resposta.status === false) {
                 throw new Error(
-                    resposta?.message ||
+                    erroConclusaoCiclo(resposta) ||
                     'Não foi possível concluir o ciclo.'
                 )
             }
 
             const resultado = resposta.response
-
-            etapa.ciclo = Number(resultado.ciclo)
-            etapa.encerrado = resultado.encerrado
-            etapa.data_conclusao = resultado.encerrado
-                ? new Date().toISOString().slice(0, 10)
-                : etapa.data_conclusao
+            if (!resultado || !Number.isInteger(Number(resultado.ciclo))) {
+                throw new Error('A API não retornou o estado atualizado dos ciclos.')
+            }
+            atualizarEtapaAposConclusaoCiclo(etapa, resultado)
 
             sucessoAcao.value = resultado.encerrado
                 ? 'Todos os ciclos foram concluídos.'
@@ -412,12 +439,29 @@ async function concluirCicloAtual(etapa) {
     )
 }
 
-function encerrarTodosCiclos(etapa) {
+async function encerrarTodosCiclos(etapa) {
     if (etapa.encerrado || !Number(etapa.ciclo)) return
 
-    executarAcao(`encerrar-ciclos-${etapa.id_jornada_doacao}`, () => {
+    await executarAcao(`encerrar-ciclos-${etapa.id_jornada_doacao}`, async () => {
         while (Number(etapa.ciclo) > 0 && !etapa.encerrado) {
-            registrarConclusaoCiclo(etapa)
+            const resposta = await concluirCicloApi(
+                etapa.id_jornada_doacao,
+                Number(etapa.ciclo)
+            )
+
+            if (
+                !resposta ||
+                resposta.status === false ||
+                !resposta.response ||
+                !Number.isInteger(Number(resposta.response.ciclo))
+            ) {
+                throw new Error(
+                    erroConclusaoCiclo(resposta) ||
+                    'Não foi possível encerrar todos os ciclos.'
+                )
+            }
+
+            atualizarEtapaAposConclusaoCiclo(etapa, resposta.response)
         }
         sucessoAcao.value = 'Todos os ciclos foram encerrados.'
     })
@@ -666,6 +710,7 @@ function ehEtapaDeCiclo(etapa) {
                                 <div v-else class="flex flex-col gap-2 sm:items-end">
                                     <template v-for="documento in etapa.documentos" :key="documento.id_documento ?? documento.id">
                                         <div class="flex w-full flex-col items-start gap-2 sm:items-end">
+                                            <div class="flex flex-wrap items-center gap-2">
                                             <span
                                                 class="inline-flex min-h-6 items-center rounded-full border px-3 py-1 text-[10px] font-semibold"
                                                 :class="statusDocumento(documento) === 'Aceito'
@@ -679,27 +724,18 @@ function ehEtapaDeCiclo(etapa) {
                                                 {{ statusDocumento(documento) }}
                                                 <template v-if="documento.motivo_recusa"> — {{ documento.motivo_recusa }}</template>
                                             </span>
+                                            <button
+                                                v-if="linkDocumento(documento)"
+                                                type="button"
+                                                :disabled="Boolean(acaoEmAndamento)"
+                                                :aria-label="`Baixar ${nomeArquivo(documento)}`"
+                                                class="inline-flex h-7 items-center justify-center rounded-md bg-materna px-3 text-[10px] font-semibold text-white transition-colors hover:bg-rose-600 disabled:cursor-wait disabled:opacity-50"
+                                                @click="executarAcao(`download-${documento.id_documento ?? documento.id}`, () => baixarDocumento(documento))"
+                                            >
+                                                {{ acaoEmAndamento === `download-${documento.id_documento ?? documento.id}` ? 'Baixando…' : 'Baixar' }}
+                                            </button>
+                                            </div>
                                             <div class="flex flex-wrap items-center gap-2">
-                                                <a
-                                                    v-if="linkDocumento(documento)"
-                                                    :href="linkDocumento(documento)"
-                                                    :download="nomeArquivo(documento)"
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    :aria-label="`Baixar ${nomeArquivo(documento)}`"
-                                                    class="inline-flex h-[34px] min-w-[92px] items-center justify-center rounded-[7px] bg-materna px-4 text-[12px] font-semibold text-white transition-colors hover:bg-rose-600"
-                                                >
-                                                    Baixar
-                                                </a>
-                                                <button
-                                                    v-else
-                                                    type="button"
-                                                    disabled
-                                                    title="O link para baixar este documento não está disponível."
-                                                    class="inline-flex h-[34px] min-w-[92px] cursor-not-allowed items-center justify-center rounded-[7px] bg-materna px-4 text-[12px] font-semibold text-white opacity-50"
-                                                >
-                                                    Baixar
-                                                </button>
                                                 <button
                                                     v-if="statusDocumento(documento) === 'Pendente'"
                                                     type="button"

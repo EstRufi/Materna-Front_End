@@ -69,10 +69,10 @@ import { carregarDashboard } from '@/services/dashboardService'
         try {
             dados.value = await carregarDashboard(hoje)
 
-            if (dados.value.erroAgenda) {
-                erro.value = dados.value.erroAgenda.status === 401
-                    ? 'Sua sessão expirou. Faça login novamente para carregar o dashboard.'
-                    : 'Não foi possível carregar os agendamentos. Tente novamente.'
+            if (dados.value.erros?.length) {
+                erro.value = dados.value.erros.some(item => item?.status === 401)
+                    ? 'Sua sessão expirou. Faça login novamente para carregar os dados da instituição.'
+                    : 'Parte dos dados da instituição não pôde ser carregada. Tente novamente.'
             }
         } catch (error) {
             console.error('Erro ao carregar o dashboard:', error)
@@ -91,6 +91,13 @@ import { carregarDashboard } from '@/services/dashboardService'
         <p class="text-texto-claro text-[14px]">{{diaSemanaFormatado}},{{ dia }} de {{ mes }} de {{ ano }}</p>
         <h2>{{saudacao}} {{ nomeInstituicao }}</h2>
     </nav>
+
+    <div v-if="erro" class="mb-5 flex items-center justify-between gap-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="alert">
+        <span>{{ erro }}</span>
+        <button type="button" class="shrink-0 font-semibold underline" :disabled="carregando" @click="carregar">
+            {{ carregando ? 'Atualizando…' : 'Tentar novamente' }}
+        </button>
+    </div>
 
     <CardIndicador
     :agendamentos-hoje="dados.cards.agendamentosHoje"
